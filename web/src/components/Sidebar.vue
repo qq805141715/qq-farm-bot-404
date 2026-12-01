@@ -72,10 +72,11 @@ async function refreshStatusFallback() {
 onMounted(() => {
   accountStore.fetchAccounts()
   checkConnection()
-  // 上游新版本只在装了宿主机更新器时才有值，未安装时这里读到的就是 null，界面不显示徽标。
-  updateStore.fetchStatus()
-  // 获取当前用户信息
-  userStore.fetchUserInfo()
+  // 获取当前用户信息；更新状态仅管理员需要，避免普通用户请求管理员接口。
+  userStore.fetchUserInfo().then(() => {
+    if (userStore.isAdmin)
+      updateStore.fetchStatus()
+  })
 })
 
 onBeforeUnmount(() => {

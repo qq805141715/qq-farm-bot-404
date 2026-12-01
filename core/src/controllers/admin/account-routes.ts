@@ -581,12 +581,24 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         wxKickoutRelogin: DEFAULT_WX_KICKOUT_RELOGIN,
     };
 
-    app.get('/api/settings/login-config', adminRequired, (_req: Request, res: Response) => {
+    app.get('/api/settings/login-config', (req: Request, res: Response) => {
         try {
             const loginSettings = store.getLoginSettings
                 ? store.getLoginSettings()
                 : fallbackLoginSettings;
-            res.json({ ok: true, data: loginSettings });
+            const currentUser = (req as any).currentUser;
+            if (currentUser?.role === 'admin') {
+                return res.json({ ok: true, data: loginSettings });
+            }
+            // 普通用户只需要知道扫码入口是否开启；NapCat 地址和签名属于管理员配置，
+            // 不能返回给普通用户。
+            return res.json({
+                ok: true,
+                data: {
+                    wechatQrLogin: loginSettings.wechatQrLogin !== false,
+                    qqQrLogin: loginSettings.qqQrLogin === true,
+                },
+            });
         } catch (e: any) {
             handleApiError(res, e);
         }

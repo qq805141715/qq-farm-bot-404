@@ -250,11 +250,14 @@ watch(currentAccountId, async () => {
 })
 
 onMounted(async () => {
+  if (!userStore.userInfo)
+    await userStore.fetchUserInfo()
   if (userStore.isAdmin)
     await loadSystemConfig()
   await fetchAccounts()
   selectFirstAccountIfNeeded()
-  await loadWxKickoutRelogin()
+  if (userStore.isAdmin)
+    await loadWxKickoutRelogin()
   if (currentAccountId.value) {
     await loadStrategyData()
     syncLocalAutomationSettings()
