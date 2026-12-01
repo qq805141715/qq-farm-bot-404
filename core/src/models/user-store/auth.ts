@@ -73,7 +73,7 @@ function saveLoginLogs(): void {
         ensureDataDir();
         const maxLogs = 1000;
         const logsToSave = loginLogs.slice(-maxLogs);
-        fs.writeFileSync(LOGIN_LOGS_FILE, JSON.stringify({ logs: logsToSave }, null, 2), 'utf8');
+        fs.writeFileSync(LOGIN_LOGS_FILE, JSON.stringify({ logs: logsToSave }, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (e: any) {
         console.error('保存登录日志失败:', e.message);
     }
@@ -124,7 +124,7 @@ function loadLoginAttempts(): void {
 function saveLoginAttempts(): void {
     try {
         ensureDataDir();
-        fs.writeFileSync(LOGIN_ATTEMPTS_FILE, JSON.stringify(loginAttempts, null, 2), 'utf8');
+        fs.writeFileSync(LOGIN_ATTEMPTS_FILE, JSON.stringify(loginAttempts, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (e: any) {
         console.error('保存登录尝试记录失败:', e.message);
     }

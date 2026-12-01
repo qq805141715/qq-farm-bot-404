@@ -15,6 +15,7 @@ const { syncGuardCredentials } = require('../../services/guard-sync');
 const {
     createAuthRequired,
     adminRequired,
+    invalidateToken,
     invalidateUserTokens,
     getAccountList,
     handleApiError,
@@ -25,7 +26,7 @@ function refreshUserTokens(ctx: AdminContext, username: string): void {
     for (const [token, cached] of ctx.tokenUserMap.entries()) {
         if (String(cached?.username || '') === String(username)) {
             if (fresh) ctx.tokenUserMap.set(token, fresh);
-            else ctx.tokenUserMap.delete(token);
+            else invalidateToken(ctx, token);
         }
     }
 }
