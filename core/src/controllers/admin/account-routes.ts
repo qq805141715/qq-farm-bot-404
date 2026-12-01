@@ -7,6 +7,7 @@ export {};
  */
 
 const store = require('../../models/store');
+const userStore = require('../../models/user-store');
 const { addOrUpdateAccount, deleteAccount } = store;
 const { resolveAccountSaveIntent } = require('../../services/account-save-intent');
 const { findAccountByRef } = require('../../services/account-resolver');
@@ -27,13 +28,39 @@ const {
     adminRequired,
 } = require('./middleware');
 
+const DEFAULT_USER_OFFLINE_REMINDER = {
+    channel: 'smtp',
+    reloginUrlMode: 'none',
+    endpoint: '',
+    token: '',
+    secret: '',
+    title: '账号下线提醒',
+    msg: '账号下线',
+    offlineDeleteSec: 0,
+    smtpHost: '',
+    smtpPort: 465,
+    smtpUser: '',
+    smtpPass: '',
+    senderName: '',
+    recipientEmail: '',
+    emailContent: '',
+};
+
+function getOfflineReminderForUser(currentUser: any): any {
+    if (currentUser?.role === 'admin') {
+        return store.getOfflineReminder ? store.getOfflineReminder() : {};
+    }
+    return userStore.getUserOfflineReminder(currentUser?.username)
+        || { ...DEFAULT_USER_OFFLINE_REMINDER };
+}
+
 function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     // API: 账号管理
     app.get('/api/accounts', (req: Request, res: Response) => {
         try {
             const currentUser = (req as any).currentUser;
-            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const owner = currentUser?.username || null;
             const accounts = getAccountList(ctx, owner);
             const all = ctx.provider && typeof ctx.provider.getAccounts === 'function'
                 ? ctx.provider.getAccounts()
@@ -50,7 +77,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const rawRef = body.id || body.accountId || body.uin || req.headers['x-account-id'];
             const currentUser = (req as any).currentUser;
-            const accountList = getAccountList(ctx, currentUser && currentUser.role !== 'admin' ? currentUser.username : null);
+            const accountList = getAccountList(ctx, currentUser?.username || null);
             const target = findAccountByRef(accountList, rawRef);
             if (!target || !target.id) {
                 return res.status(404).json({ ok: false, error: 'Account not found' });
@@ -84,7 +111,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 return res.status(400).json({ ok: false, error: '账号备注不能为空' });
             }
             const currentUser = (req as any).currentUser;
-            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const owner = currentUser?.username || null;
             const visibleAccounts = getAccountList(ctx, owner);
             // 备注名可重复，不能当作账号身份键；重新登录只认显式 id 或平台内的稳定身份。
             // 微信扫码的 openid 从后端交接凭据读取（前端拿不到长凭据），QQ 有 uin/gid 时同样参与判重。
@@ -255,7 +282,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     app.delete('/api/accounts/:id', (req: Request, res: Response) => {
         try {
             const currentUser = (req as any).currentUser;
-            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const owner = currentUser?.username || null;
             const resolvedId = resolveAccId(ctx, req.params.id, owner) || String(req.params.id || '');
             if (!checkAccountAccess(ctx, req as any, resolvedId)) {
                 return res.status(403).json({ ok: false, error: '无权访问此账号' });
@@ -284,7 +311,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             let list: any[] = ctx.provider.getAccountLogs ? ctx.provider.getAccountLogs(limit) : [];
             if (!Array.isArray(list)) list = [];
             const currentUser = (req as any).currentUser;
-            if (currentUser && currentUser.role !== 'admin') {
+            if (currentUser) {
                 const accessible = getAccessibleAccountIds(ctx, req as any);
                 list = list.filter((entry: any) => {
                     const id = String(entry?.accountId || entry?.id || '');
@@ -302,7 +329,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     // API: 日志
     app.get('/api/logs', (req: Request, res: Response) => {
         const currentUser = (req as any).currentUser;
-        const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+        const owner = currentUser?.username || null;
         const queryAccountIdRaw = (req.query.accountId || '').toString().trim();
         const id = queryAccountIdRaw ? (queryAccountIdRaw === 'all' ? '' : resolveAccId(ctx, queryAccountIdRaw, owner)) : getAccId(ctx, req);
         if (id && !checkAccountAccess(ctx, req as any, id)) {
@@ -417,8 +444,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    // API: 保存下线提醒配置
-    app.post('/api/settings/offline-reminder', adminRequired, async (req: Request, res: Response) => {
+    // API: 保存下线提醒配置（每个用户保存自己的；管理员保存实例级）
+    app.post('/api/settings/offline-reminder', async (req: Request, res: Response) => {
         try {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const channel = String(body.channel || '').trim().toLowerCase();
@@ -430,17 +457,21 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                     return res.status(400).json({ ok: false, error: error?.message || '钉钉 Webhook 地址格式无效' });
                 }
             }
-            const data = store.setOfflineReminder ? store.setOfflineReminder(body) : {};
+            const currentUser = (req as any).currentUser;
+            const data = currentUser?.role === 'admin'
+                ? (store.setOfflineReminder ? store.setOfflineReminder(body) : {})
+                : (userStore.setUserOfflineReminder(currentUser?.username, body) || {});
             res.json({ ok: true, data: data || {} });
         } catch (e: any) {
             handleApiError(res, e);
         }
     });
 
-    // API: 测试下线提醒推送（不落盘）
-    app.post('/api/settings/offline-reminder/test', adminRequired, async (req: Request, res: Response) => {
+    // API: 测试下线提醒推送（不落盘；使用当前用户自己的配置）
+    app.post('/api/settings/offline-reminder/test', async (req: Request, res: Response) => {
         try {
-            const saved = store.getOfflineReminder ? store.getOfflineReminder() : {};
+            const currentUser = (req as any).currentUser;
+            const saved = getOfflineReminderForUser(currentUser);
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const cfg = { ...(saved || {}), ...body };
 
@@ -524,9 +555,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const autoAcceptHarvestStealSteal = id && (typeof store.getAutoAcceptHarvestStealSteal === 'function') ? store.getAutoAcceptHarvestStealSteal(id) : 1;
             const ui = store.getUI();
             const currentUser = (req as any).currentUser;
-            const offlineReminder = currentUser?.role === 'admin' && store.getOfflineReminder
-                ? store.getOfflineReminder()
-                : { channel: '', endpoint: '', token: '', secret: '', title: '账号下线提醒', msg: '账号下线', offlineDeleteSec: 0 };
+            const offlineReminder = getOfflineReminderForUser(currentUser);
             res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, automation, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);

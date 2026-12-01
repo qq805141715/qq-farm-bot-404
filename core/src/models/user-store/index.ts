@@ -22,6 +22,8 @@ module.exports = {
     canAddAccount: users.canAddAccount,
     saveWxLoginConfig: users.saveWxLoginConfig,
     getWxLoginConfig: users.getWxLoginConfig,
+    getUserOfflineReminder: users.getUserOfflineReminder,
+    setUserOfflineReminder: users.setUserOfflineReminder,
     DEFAULT_ACCOUNT_LIMIT: users.DEFAULT_ACCOUNT_LIMIT,
 
     // Cards

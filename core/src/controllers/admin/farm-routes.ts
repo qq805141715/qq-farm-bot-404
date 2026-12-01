@@ -545,7 +545,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/accounts/:id/start', async (req: Request, res: Response) => {
         try {
             const currentUser = (req as any).currentUser;
-            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const owner = currentUser?.username || null;
             const accountId = resolveAccId(ctx, req.params.id, owner);
             if (!checkAccountAccess(ctx, req as any, accountId)) {
                 return res.status(403).json({ ok: false, error: '无权访问此账号' });
@@ -565,7 +565,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/accounts/:id/stop', (req: Request, res: Response) => {
         try {
             const currentUser = (req as any).currentUser;
-            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const owner = currentUser?.username || null;
             const accountId = resolveAccId(ctx, req.params.id, owner);
             if (!checkAccountAccess(ctx, req as any, accountId)) {
                 return res.status(403).json({ ok: false, error: '无权访问此账号' });

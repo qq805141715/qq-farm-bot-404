@@ -30,6 +30,7 @@ interface User {
     createdAt: number;
     mustChangePassword?: boolean;
     wxLoginConfig?: Record<string, any>;
+    offlineReminder?: Record<string, any>;
     [key: string]: any;
 }
 
@@ -127,6 +128,7 @@ function normalizeUser(raw: any): User | null {
         createdAt: Number(raw.createdAt) || Date.now(),
         mustChangePassword: raw.mustChangePassword === true ? true : undefined,
         wxLoginConfig: raw.wxLoginConfig && typeof raw.wxLoginConfig === 'object' ? raw.wxLoginConfig : undefined,
+        offlineReminder: raw.offlineReminder && typeof raw.offlineReminder === 'object' ? raw.offlineReminder : undefined,
     };
 }
 
@@ -790,6 +792,22 @@ function getWxLoginConfig(username: string): { ok: boolean; error?: string; conf
     return { ok: true, config: user.wxLoginConfig || null };
 }
 
+function getUserOfflineReminder(username: string): Record<string, any> | null {
+    loadUsers();
+    const user = users.find(u => u.username === String(username || '').trim());
+    if (!user || !user.offlineReminder || typeof user.offlineReminder !== 'object') return null;
+    return { ...user.offlineReminder };
+}
+
+function setUserOfflineReminder(username: string, config: Record<string, any>): Record<string, any> | null {
+    loadUsers();
+    const user = users.find(u => u.username === String(username || '').trim());
+    if (!user) return null;
+    user.offlineReminder = config && typeof config === 'object' ? { ...config } : {};
+    saveUsers();
+    return { ...user.offlineReminder };
+}
+
 function getUserAccountLimit(username: string): number {
     loadUsers();
     const user = users.find(u => u.username === String(username || '').trim());
@@ -837,6 +855,8 @@ module.exports = {
     changePassword,
     saveWxLoginConfig,
     getWxLoginConfig,
+    getUserOfflineReminder,
+    setUserOfflineReminder,
     getUserAccountLimit,
     canAddAccount,
     generateCardCode,

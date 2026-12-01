@@ -67,7 +67,7 @@ const allTabs = [
 ] as const
 
 const tabs = computed(() => allTabs.filter(tab =>
-  userStore.isAdmin || (tab.key !== 'notification' && tab.key !== 'system'),
+  userStore.isAdmin || tab.key !== 'system',
 ))
 
 watch([tabs, () => userStore.isAdmin], () => {
@@ -152,7 +152,7 @@ const {
   wxKickoutReloginSaving,
   loadWxKickoutRelogin,
   saveWxKickoutRelogin,
-} = useWxKickoutRelogin({ currentAccountId, showAlert })
+} = useWxKickoutRelogin({ currentAccountId, showAlert, enabled: () => userStore.isAdmin })
 
 const {
   localAutomationSettings,
@@ -370,6 +370,7 @@ onMounted(async () => {
             @test="handleTestOffline"
           />
           <WxKickoutReloginCard
+            v-if="userStore.isAdmin"
             v-model:config="wxKickoutReloginConfig"
             :status="wxKickoutReloginStatus"
             :error="wxKickoutReloginError"

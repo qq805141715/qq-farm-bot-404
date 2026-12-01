@@ -127,7 +127,7 @@ function createAuthRequired(ctx: AdminContext) {
         req.currentUser = currentUser;
 
         const accountRef = String(req.headers['x-account-id'] || '').trim();
-        if (accountRef && accountRef !== 'all' && currentUser.role !== 'admin') {
+        if (accountRef && accountRef !== 'all') {
             const accountId = resolveAccId(ctx, accountRef, currentUser.username);
             if (!accountId || !checkAccountAccess(ctx, req, accountId)) {
                 res.status(403).json({ ok: false, error: '无权访问此账号' });
@@ -192,7 +192,6 @@ function getAccountIds(ctx: AdminContext, username: string | null = null): strin
 function checkAccountAccess(ctx: AdminContext, req: AuthenticatedRequest, accountId: string): boolean {
     const currentUser = req.currentUser;
     if (!currentUser) return false;
-    if (currentUser.role === 'admin') return true;
     const accounts = getAccountList(ctx, currentUser.username);
     return accounts.some((account: any) => String(account.id) === String(accountId));
 }
@@ -200,13 +199,11 @@ function checkAccountAccess(ctx: AdminContext, req: AuthenticatedRequest, accoun
 function getAccessibleAccountIds(ctx: AdminContext, req: AuthenticatedRequest): string[] {
     const currentUser = req.currentUser;
     if (!currentUser) return [];
-    if (currentUser.role === 'admin') return getAccountIds(ctx);
     return getAccountIds(ctx, currentUser.username);
 }
 
 function getAccessibleAccountIdsForUser(ctx: AdminContext, user: any): string[] {
     if (!user) return [];
-    if (user.role === 'admin') return getAccountIds(ctx);
     return getAccountIds(ctx, user.username);
 }
 
@@ -267,7 +264,7 @@ function resolveAccId(ctx: AdminContext, rawRef: any, username: string | null = 
 
 function getAccId(ctx: AdminContext, req: Request): string {
     const currentUser = (req as AuthenticatedRequest).currentUser;
-    const username = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+    const username = currentUser ? currentUser.username : null;
     return resolveAccId(ctx, req.headers['x-account-id'], username);
 }
 

@@ -243,12 +243,11 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/scheduler', async (req: Request, res: Response) => {
         try {
-            const currentUser = (req as any).currentUser;
             const id = getAccId(ctx, req);
-            if (!id && currentUser?.role !== 'admin') {
+            if (!id) {
                 return res.status(400).json({ ok: false, error: '请指定账号' });
             }
-            if (id && !checkAccountAccess(ctx, req as any, id)) {
+            if (!checkAccountAccess(ctx, req as any, id)) {
                 return res.status(403).json({ ok: false, error: '无权访问此账号' });
             }
             if (ctx.provider && typeof ctx.provider.getSchedulerStatus === 'function') {

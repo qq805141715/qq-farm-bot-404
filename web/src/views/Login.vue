@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
-const router = useRouter()
 const appStore = useAppStore()
 const userStore = useUserStore()
 
@@ -227,7 +226,12 @@ async function changePassword() {
 
 async function goHome() {
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
-  await router.replace(redirect.startsWith('/') ? redirect : '/')
+  try {
+    localStorage.removeItem('current_account_id')
+  }
+  catch {}
+  // 整页跳转，避免上一个账号的 Pinia/WebSocket 状态残留。
+  window.location.assign(redirect.startsWith('/') ? redirect : '/')
 }
 
 onMounted(async () => {

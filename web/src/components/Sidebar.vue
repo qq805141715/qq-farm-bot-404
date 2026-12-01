@@ -201,7 +201,12 @@ async function handleLogout() {
   logoutLoading.value = true
   try {
     await userStore.logout()
-    await router.push('/login')
+    try {
+      localStorage.removeItem('current_account_id')
+    }
+    catch {}
+    // 整页跳转，确保上一个账号的 Pinia/WebSocket 状态彻底清空。
+    window.location.href = '/login'
   }
   finally {
     logoutLoading.value = false
@@ -331,13 +336,6 @@ async function handleLogout() {
             <div class="i-carbon-renew text-xs" />
             续费
           </button>
-          <a
-            href="https://github.com/xxxscarlxrd404/qq-farm-bot"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="transition-opacity hover:opacity-70"
-            title="打开 GitHub 项目主页"
-          >xxxscarlxrd404</a>
           <button
             class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-opacity disabled:opacity-40 hover:opacity-70"
             :disabled="logoutLoading"

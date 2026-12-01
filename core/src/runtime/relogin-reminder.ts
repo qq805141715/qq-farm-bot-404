@@ -1,5 +1,7 @@
 export {};
 
+const userStore = require('../models/user-store');
+
 interface ReloginReminderOptions {
     store: any;
     sendPushooMessage: (payload: any) => Promise<any>;
@@ -16,16 +18,38 @@ interface OfflineReminderPayload {
 function createReloginReminderService(options: ReloginReminderOptions) {
     const { store, sendPushooMessage, log } = options;
 
-    function getOfflineAutoDeleteMs(): number {
-        const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
+    function getAccountOwner(accountId: string): string {
+        const id = String(accountId || '').trim();
+        if (!id) return 'admin';
+        try {
+            const data = store.getAccounts ? store.getAccounts() : null;
+            const account = (data?.accounts || []).find((item: any) => String(item?.id || '') === id);
+            return String(account?.username || 'admin').trim() || 'admin';
+        } catch {
+            return 'admin';
+        }
+    }
+
+    // Admin-owned accounts keep using the instance-level config; normal users
+    // get their own reminder config from users.json.
+    function resolveReminderConfig(accountId: string = ''): any | null {
+        const owner = getAccountOwner(accountId);
+        if (owner === 'admin') {
+            return store.getOfflineReminder ? store.getOfflineReminder() : null;
+        }
+        return userStore.getUserOfflineReminder(owner);
+    }
+
+    function getOfflineAutoDeleteMs(accountId: string = ''): number {
+        const cfg = accountId
+            ? resolveReminderConfig(accountId)
+            : (store.getOfflineReminder ? store.getOfflineReminder() : null);
         const sec = Math.max(0, Number.parseInt(cfg?.offlineDeleteSec, 10) || 0);
         return sec === 0 ? Infinity : sec * 1000;
     }
 
-    function resolvePushChannel(): { ok: true; channel: string; endpoint: string; token: string; secret: string } | { ok: false; reason: string } {
-        const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
+    function resolvePushChannel(cfg: any): { ok: true; channel: string; endpoint: string; token: string; secret: string } | { ok: false; reason: string } {
         if (!cfg) return { ok: false, reason: '未找到下线提醒配置' };
-
         const channel = String(cfg.channel || '').trim().toLowerCase();
         const endpoint = String(cfg.endpoint || '').trim();
         const token = String(cfg.token || '').trim();
@@ -37,7 +61,10 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         return { ok: true, channel, endpoint, token, secret };
     }
 
-    async function sendConfiguredPush(payload: { title?: string; content?: string; accountId?: string; accountName?: string; logLabel?: string } = {}): Promise<void> {
+    async function sendConfiguredPush(
+        payload: { title?: string; content?: string; accountId?: string; accountName?: string; logLabel?: string } = {},
+        explicitCfg: any = null,
+    ): Promise<void> {
         const accountId = String(payload.accountId || '').trim();
         const accountName = String(payload.accountName || '').trim();
         const baseTitle = String(payload.title || '').trim();
@@ -45,7 +72,10 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         const title = accountName ? `${baseTitle} ${accountName}` : baseTitle;
         const logLabel = String(payload.logLabel || '事件提醒').trim() || '事件提醒';
         try {
-            const channelCfg = resolvePushChannel();
+            const cfg = explicitCfg || (accountId
+                ? resolveReminderConfig(accountId)
+                : (store.getOfflineReminder ? store.getOfflineReminder() : null));
+            const channelCfg = resolvePushChannel(cfg);
             if (channelCfg.ok === false) {
                 log('错误', channelCfg.reason);
                 return;
@@ -77,13 +107,12 @@ function createReloginReminderService(options: ReloginReminderOptions) {
             const accountId = String(payload.accountId || '').trim();
             const accountName = String(payload.accountName || '').trim();
             const reason = String(payload.reason || 'unknown');
-            log('系统', `触发下线提醒: 账号=${accountName || accountId}, 原因=${reason}`, { accountId, accountName, reason });
-
-            const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
+            const cfg = resolveReminderConfig(accountId);
             if (!cfg) {
-                log('错误', '未找到下线提醒配置');
+                log('系统', `未配置下线提醒，跳过: 账号=${accountName || accountId}`, { accountId, accountName, reason });
                 return;
             }
+            log('系统', `触发下线提醒: 账号=${accountName || accountId}, 原因=${reason}`, { accountId, accountName, reason });
 
             const baseTitle = String(cfg.title || '').trim();
             const content = String(cfg.msg || '').trim();
@@ -92,7 +121,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
                 return;
             }
 
-            await sendConfiguredPush({ title: baseTitle, content, accountId, accountName, logLabel: '下线提醒' });
+            await sendConfiguredPush({ title: baseTitle, content, accountId, accountName, logLabel: '下线提醒' }, cfg);
         } catch (e: any) {
             log('错误', `下线提醒发送异常: ${e.message}`);
         }
