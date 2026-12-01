@@ -73,7 +73,7 @@ const tabs = computed(() => allTabs.filter(tab =>
 watch([tabs, () => userStore.isAdmin], () => {
   if (!tabs.value.some(tab => tab.key === activeTab.value))
     activeTab.value = 'account'
-})
+}, { immediate: true })
 
 const modalVisible = ref(false)
 const modalConfig = ref({
