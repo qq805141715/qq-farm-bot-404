@@ -10,6 +10,11 @@ on:
         description: 'Optional reason for this manual sync'
         required: false
         type: string
+      force_build:
+        description: 'Build even when upstream has no new commits'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -69,24 +74,24 @@ jobs:
           fi
 
       - name: Setup pnpm
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' || inputs.force_build == true
         uses: pnpm/action-setup@v4
         with:
           version: 10.30.2
 
       - name: Setup Node.js
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' || inputs.force_build == true
         uses: actions/setup-node@v4
         with:
           node-version: 20.19.6
           cache: pnpm
 
       - name: Install dependencies
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' || inputs.force_build == true
         run: pnpm install --frozen-lockfile
 
       - name: Build
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' || inputs.force_build == true
         run: pnpm build
 
       - name: Push custom branch
