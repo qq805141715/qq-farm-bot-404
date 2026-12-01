@@ -9,20 +9,33 @@ const SocketIOServer = Server;
 
 const {
     resolveAccId,
+    getAccessibleAccountIdsForUser,
+    isUserBanned,
+    isUserExpired,
 } = require('./middleware');
 
-function applySocketSubscription(ctx: AdminContext, socket: any, accountRef: string = ''): void {
+function applySocketSubscription(ctx: AdminContext, socket: any, accountRef: string = '', user: any = null): void {
     const incoming = String(accountRef || '').trim();
-    const resolved = incoming && incoming !== 'all' ? resolveAccId(ctx, incoming) : '';
+    const scopedUsername = user && user.role !== 'admin' ? user.username : null;
+    const resolved = incoming && incoming !== 'all' ? resolveAccId(ctx, incoming, scopedUsername) : '';
 
     for (const room of socket.rooms) {
         if (room.startsWith('account:')) socket.leave(room);
     }
+
     if (resolved) {
+        const accessible = user ? getAccessibleAccountIdsForUser(ctx, user) : [];
+        if (user && user.role !== 'admin' && !accessible.includes(resolved)) {
+            socket.emit('subscription:error', { error: '无权访问此账号' });
+            socket.data.accountId = '';
+            return;
+        }
         socket.join(`account:${resolved}`);
         socket.data.accountId = resolved;
-    } else {
+    } else if (!user || user.role === 'admin') {
         socket.join('account:all');
+        socket.data.accountId = '';
+    } else {
         socket.data.accountId = '';
     }
     socket.emit('subscribed', { accountId: socket.data.accountId || 'all' });
@@ -37,6 +50,13 @@ function applySocketSubscription(ctx: AdminContext, socket: any, accountRef: str
             // 逐块务农日志密集，前端先聚合再截断，快照给足原始行以免聚合前被裁掉。
             let currentLogs: any[] = ctx.provider.getLogs(targetId, { limit: 500 });
             if (!Array.isArray(currentLogs)) currentLogs = [];
+            if (user && user.role !== 'admin') {
+                const accessible = getAccessibleAccountIdsForUser(ctx, user);
+                currentLogs = currentLogs.filter((entry: any) => {
+                    const id = String(entry?.accountId || entry?.id || '');
+                    return !id || accessible.includes(id);
+                });
+            }
 
             socket.emit('logs:snapshot', {
                 accountId: targetId || 'all',
@@ -46,6 +66,13 @@ function applySocketSubscription(ctx: AdminContext, socket: any, accountRef: str
         if (ctx.provider && typeof ctx.provider.getAccountLogs === 'function') {
             let currentAccountLogs: any[] = ctx.provider.getAccountLogs(100);
             if (!Array.isArray(currentAccountLogs)) currentAccountLogs = [];
+            if (user && user.role !== 'admin') {
+                const accessible = getAccessibleAccountIdsForUser(ctx, user);
+                currentAccountLogs = currentAccountLogs.filter((entry: any) => {
+                    const id = String(entry?.accountId || entry?.id || '');
+                    return !id || accessible.includes(id);
+                });
+            }
 
             socket.emit('account-logs:snapshot', {
                 logs: currentAccountLogs,
@@ -77,7 +104,18 @@ function setupSocketIO(ctx: AdminContext): void {
         if (!token || !ctx.tokens.has(token)) {
             return next(new Error('Unauthorized'));
         }
+        const currentUser = ctx.tokenUserMap.get(token);
+        if (!currentUser) {
+            return next(new Error('Unauthorized'));
+        }
+        if (isUserBanned(currentUser)) {
+            return next(new Error('账号已被封禁'));
+        }
+        if (isUserExpired(currentUser)) {
+            return next(new Error('账号已过期，请续费'));
+        }
         socket.data.adminToken = token;
+        socket.data.currentUser = currentUser;
         return next();
     });
 
@@ -85,12 +123,12 @@ function setupSocketIO(ctx: AdminContext): void {
         const initialAccountRef = (socket.handshake.auth && socket.handshake.auth.accountId)
             || (socket.handshake.query && socket.handshake.query.accountId)
             || '';
-        applySocketSubscription(ctx, socket, initialAccountRef);
+        applySocketSubscription(ctx, socket, initialAccountRef, socket.data.currentUser);
         socket.emit('ready', { ok: true, ts: Date.now() });
 
         socket.on('subscribe', (payload: any) => {
             const body = (payload && typeof payload === 'object') ? payload : {};
-            applySocketSubscription(ctx, socket, body.accountId || '');
+            applySocketSubscription(ctx, socket, body.accountId || '', socket.data.currentUser);
         });
     });
 }

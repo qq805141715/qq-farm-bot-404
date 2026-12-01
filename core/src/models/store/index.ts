@@ -63,8 +63,11 @@ module.exports = {
 
     // Accounts
     getAccounts: accounts.getAccounts,
+    getAccountsByUser: accounts.getAccountsByUser,
     addOrUpdateAccount: accounts.addOrUpdateAccount,
     deleteAccount: accounts.deleteAccount,
+    deleteAccountsByUser: accounts.deleteAccountsByUser,
+    renameAccountOwner: accounts.renameAccountOwner,
 
     // System config
     getSystemConfig: globalConfig.getSystemConfig,

@@ -90,4 +90,12 @@ export const menuRoutes: MenuItem[] = [
     icon: 'i-carbon-settings',
     component: () => import('@/views/Settings.vue'),
   },
+  {
+    path: 'admin',
+    name: 'admin',
+    label: '后台',
+    icon: 'i-carbon-user-admin',
+    component: () => import('@/views/AdminPanel.vue'),
+    adminOnly: true,
+  },
 ]

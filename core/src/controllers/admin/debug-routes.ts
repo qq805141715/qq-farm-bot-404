@@ -22,10 +22,11 @@ export {};
  *   1020002 = 服务或方法不存在（换 service 再试）
  * 详见 services/debug-proto.ts 顶部注释。**用完请删掉开关文件**。
  */
-const { getAccId, handleApiError } = require('./middleware');
+const { getAccId, handleApiError, createAuthRequired, adminRequired } = require('./middleware');
 const { sendRawProto, isDebugProtoEnabled, getSwitchFile } = require('../../services/debug-proto');
 
 function mountDebugRoutes(app: Application, ctx: AdminContext): void {
+    app.use('/api/debug', createAuthRequired(ctx), adminRequired);
     app.get('/api/debug/proto', (_req: Request, res: Response) => {
         return res.json({
             ok: true,

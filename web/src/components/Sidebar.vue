@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 
 import UpdateModal from '@/components/UpdateModal.vue'
+import RenewalModal from '@/components/RenewalModal.vue'
 import { menuRoutes } from '@/router/menu'
 import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
@@ -189,6 +190,7 @@ watch(
 )
 
 const showThemeDropdown = ref(false)
+const showRenewalModal = ref(false)
 const logoutLoading = ref(false)
 
 /** 退出登录：先让后端吊销 token，再清本地凭证并回到登录页。 */
@@ -267,6 +269,20 @@ async function handleLogout() {
       </router-link>
     </nav>
 
+    <!-- 当前用户 / 续费信息 -->
+    <div
+      v-if="!userStore.isAdmin"
+      class="mb-2 flex-none rounded-xl px-3 py-2 text-xs"
+      style="background: color-mix(in srgb, var(--surface-2) 80%, transparent); color: var(--theme-text);"
+    >
+      <div class="truncate font-medium">
+        {{ userStore.username }}
+      </div>
+      <div class="mt-0.5 opacity-70">
+        到期：{{ userStore.expireTimeText }}
+      </div>
+    </div>
+
     <!-- Footer Status -->
     <div class="relative mt-4 flex-none rounded-xl px-3 py-2.5" style="background: color-mix(in srgb, var(--surface-2) 80%, transparent);">
       <div class="flex items-center justify-between text-xs">
@@ -305,6 +321,15 @@ async function handleLogout() {
           </button>
         </span>
         <div class="flex items-center gap-2">
+          <button
+            v-if="!userStore.isAdmin"
+            class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-opacity hover:opacity-70"
+            title="续费卡密"
+            @click="showRenewalModal = true"
+          >
+            <div class="i-carbon-renew text-xs" />
+            续费
+          </button>
           <a
             href="https://github.com/xxxscarlxrd404/qq-farm-bot"
             target="_blank"
@@ -359,6 +384,7 @@ async function handleLogout() {
   </aside>
 
   <UpdateModal />
+  <RenewalModal v-model="showRenewalModal" />
 </template>
 
 <style scoped>

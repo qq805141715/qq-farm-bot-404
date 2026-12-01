@@ -50,6 +50,18 @@ api.interceptors.response.use((response) => {
         toast.warning('登录已过期，请重新登录')
       }
     }
+    else if (error.response.status === 403) {
+      const payload = error.response.data || {}
+      if (payload.errorType === 'expired') {
+        toast.warning(payload.error || '账号已过期，请续费')
+      }
+      else if (payload.errorType === 'banned') {
+        toast.error(payload.error || '账号已被封禁')
+      }
+      else {
+        toast.error(String(payload.error || '没有权限执行此操作'))
+      }
+    }
     else if (error.response.status >= 500) {
       const backendError = String(error.response.data?.error || error.response.data?.message || '')
       if (backendError === '账号未运行' || backendError === 'API Timeout' || backendError === 'Request Timeout') {

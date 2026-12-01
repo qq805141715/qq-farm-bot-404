@@ -15,6 +15,7 @@ const {
     getAccId,
     handleApiError,
     resolveAccId,
+    checkAccountAccess,
 } = require('./middleware');
 
 function mountFarmRoutes(app: Application, ctx: AdminContext): void {
@@ -543,7 +544,12 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 启动账号
     app.post('/api/accounts/:id/start', async (req: Request, res: Response) => {
         try {
-            const accountId = resolveAccId(ctx, req.params.id);
+            const currentUser = (req as any).currentUser;
+            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const accountId = resolveAccId(ctx, req.params.id, owner);
+            if (!checkAccountAccess(ctx, req as any, accountId)) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
+            }
 
             const ok = await ctx.provider.startAccount(accountId);
             if (!ok) {
@@ -558,7 +564,12 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 停止账号
     app.post('/api/accounts/:id/stop', (req: Request, res: Response) => {
         try {
-            const accountId = resolveAccId(ctx, req.params.id);
+            const currentUser = (req as any).currentUser;
+            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const accountId = resolveAccId(ctx, req.params.id, owner);
+            if (!checkAccountAccess(ctx, req as any, accountId)) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
+            }
 
             const ok = ctx.provider.stopAccount(accountId);
             if (!ok) {

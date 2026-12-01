@@ -3,56 +3,226 @@ import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import api from '@/api'
 
-interface AdminUser {
-  username: 'admin'
-  role: 'admin'
-  card: null
+export interface UserCard {
+  code: string
+  description: string
+  days: number
+  expiresAt: number | null
+  enabled: boolean
+}
+
+export interface User {
+  username: string
+  role: 'admin' | 'user'
+  card: UserCard | null
   accountLimit: number
   avatar?: string
+  mustChangePassword?: boolean
+  expired?: boolean
+}
+
+export interface LoginResult {
+  ok: boolean
+  error?: string
+  errorType?: 'rate_limit' | 'locked' | 'invalid_credentials' | 'banned'
+  remainingMs?: number
+  data?: {
+    token: string
+    role: string
+    card: UserCard | null
+    accountLimit: number
+    user: { username: string }
+    mustChangePassword?: boolean
+    expired?: boolean
+  }
+}
+
+export interface Card {
+  code: string
+  description: string
+  days: number
+  type: 'time' | 'quota'
+  enabled: boolean
+  usedBy: string | null
+  usedAt: number | null
+  createdAt: number
 }
 
 export const useUserStore = defineStore('user', () => {
   const token = useStorage('admin_token', '')
-  const userInfo = useStorage<AdminUser | null>('user_info', null)
+  const userInfo = useStorage<User | null>('user_info', null)
   const isLoggedIn = computed(() => !!token.value)
-  const isAdmin = computed(() => true)
-  const isSuperAdmin = computed(() => false)
-  const username = computed(() => 'admin')
+  const isAdmin = computed(() => userInfo.value?.role === 'admin')
+  const isSuperAdmin = computed(() => userInfo.value?.role === 'admin')
+  const username = computed(() => userInfo.value?.username || '')
+  const userCard = computed(() => userInfo.value?.card || null)
+  const accountLimit = computed(() => userInfo.value?.accountLimit ?? 2)
   const avatar = computed(() => userInfo.value?.avatar || '')
-  const accountLimit = computed(() => Number.MAX_SAFE_INTEGER)
-  const isExpired = computed(() => false)
+
+  const isExpired = computed(() => {
+    if (isAdmin.value)
+      return false
+    const card = userInfo.value?.card
+    if (!card)
+      return true
+    if (card.enabled === false)
+      return true
+    if (!card.expiresAt)
+      return false
+    return Date.now() > Number(card.expiresAt)
+  })
+
+  const expireTimeText = computed(() => {
+    const card = userInfo.value?.card
+    if (!card)
+      return '未激活'
+    if (card.days === -1)
+      return '永久有效'
+    if (!card.expiresAt)
+      return '未激活'
+    return new Date(card.expiresAt).toLocaleString('zh-CN')
+  })
+
+  async function login(username: string, password: string): Promise<LoginResult> {
+    try {
+      const res = await api.post('/api/login', { username, password }, { skipErrorToast: true } as any)
+      if (res.data.ok) {
+        token.value = res.data.data.token
+        userInfo.value = {
+          username: res.data.data.user.username,
+          role: res.data.data.role,
+          card: res.data.data.card,
+          accountLimit: res.data.data.accountLimit ?? 2,
+          mustChangePassword: res.data.data.mustChangePassword,
+          expired: res.data.data.expired === true,
+        }
+      }
+      return res.data
+    }
+    catch (error: any) {
+      const data = error.response?.data
+      if (data) {
+        return {
+          ok: false,
+          error: data.error,
+          errorType: data.errorType,
+          remainingMs: data.remainingMs,
+        }
+      }
+      return { ok: false, error: error.message || '网络错误' }
+    }
+  }
+
+  async function register(username: string, password: string, cardCode: string) {
+    const res = await api.post('/api/register', { username, password, cardCode }, { skipErrorToast: true } as any)
+    return res.data
+  }
+
+  async function logout() {
+    try {
+      await api.post('/api/logout')
+    }
+    finally {
+      token.value = ''
+      userInfo.value = null
+    }
+  }
 
   async function fetchUserInfo() {
     try {
-      const { data } = await api.get('/api/user/me')
-      if (data?.ok) {
+      const res = await api.get('/api/user/me')
+      if (res.data.ok) {
         userInfo.value = {
-          username: 'admin',
-          role: 'admin',
-          card: null,
-          accountLimit: Number.MAX_SAFE_INTEGER,
-          avatar: data.data.avatar,
+          ...res.data.data,
+          accountLimit: res.data.data.accountLimit ?? 2,
         }
       }
-      return data
+      return res.data
     }
     catch {
       return { ok: false }
     }
   }
 
-  /** 退出登录：通知后端使当前 token 失效，再清空本地凭证并回到登录页。 */
-  async function logout() {
-    try {
-      await api.post('/api/logout')
+  async function renew(cardCode: string) {
+    const res = await api.post('/api/user/renew', { cardCode })
+    if (res.data.ok) {
+      if (userInfo.value) {
+        userInfo.value = {
+          ...userInfo.value,
+          card: res.data.data.card,
+          accountLimit: res.data.data.accountLimit,
+          expired: false,
+        }
+      }
     }
-    catch {
-      // 网络异常也要清掉本地凭证，否则用户会被卡在已失效会话里。
-    }
-    finally {
-      token.value = ''
-      userInfo.value = null
-    }
+    return res.data
+  }
+
+  async function changePassword(oldPassword: string, newPassword: string) {
+    const res = await api.post('/api/user/change-password', { oldPassword, newPassword })
+    return res.data
+  }
+
+  // Admin APIs
+  async function getAllUsers() {
+    const res = await api.get('/api/admin/users')
+    return res.data
+  }
+
+  async function getLoginLogs(limit = 100, offset = 0) {
+    const res = await api.get('/api/admin/login-logs', { params: { limit, offset } })
+    return res.data
+  }
+
+  async function clearLoginLogs() {
+    const res = await api.delete('/api/admin/login-logs')
+    return res.data
+  }
+
+  async function updateUser(username: string, updates: Record<string, any>) {
+    const res = await api.post(`/api/admin/users/${encodeURIComponent(username)}`, updates)
+    return res.data
+  }
+
+  async function editUser(username: string, updates: Record<string, any>) {
+    const res = await api.post(`/api/admin/users/${encodeURIComponent(username)}/edit`, updates)
+    return res.data
+  }
+
+  async function deleteUser(username: string) {
+    const res = await api.delete(`/api/admin/users/${encodeURIComponent(username)}`)
+    return res.data
+  }
+
+  async function renewUser(username: string, cardCode: string) {
+    const res = await api.post(`/api/admin/users/${encodeURIComponent(username)}/renew`, { cardCode })
+    return res.data
+  }
+
+  async function getAllCards() {
+    const res = await api.get('/api/admin/cards')
+    return res.data
+  }
+
+  async function createCard(description: string, days: number, count?: number, type?: 'time' | 'quota') {
+    const res = await api.post('/api/admin/cards', { description, days, count, type })
+    return res.data
+  }
+
+  async function updateCard(code: string, updates: Partial<Card>) {
+    const res = await api.post(`/api/admin/cards/${encodeURIComponent(code)}`, updates)
+    return res.data
+  }
+
+  async function deleteCard(code: string) {
+    const res = await api.delete(`/api/admin/cards/${encodeURIComponent(code)}`)
+    return res.data
+  }
+
+  async function deleteCardsBatch(codes: string[]) {
+    const res = await api.post('/api/admin/cards/batch-delete', { codes })
+    return res.data
   }
 
   return {
@@ -62,10 +232,28 @@ export const useUserStore = defineStore('user', () => {
     isAdmin,
     isSuperAdmin,
     username,
-    avatar,
+    userCard,
     accountLimit,
+    avatar,
     isExpired,
-    fetchUserInfo,
+    expireTimeText,
+    login,
+    register,
     logout,
+    fetchUserInfo,
+    renew,
+    changePassword,
+    getAllUsers,
+    getLoginLogs,
+    clearLoginLogs,
+    updateUser,
+    editUser,
+    deleteUser,
+    renewUser,
+    getAllCards,
+    createCard,
+    updateCard,
+    deleteCard,
+    deleteCardsBatch,
   }
 })

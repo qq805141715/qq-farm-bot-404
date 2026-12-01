@@ -61,6 +61,7 @@ function normalizeAccount(raw: any): Account {
         uin: String(source.uin || ''),
         qq: String(source.qq || source.uin || ''),
         avatar: String(source.avatar || source.avatarUrl || ''),
+        username: String(source.username || source.owner || 'admin').trim() || 'admin',
         createdAt: Number(source.createdAt) || Date.now(),
         updatedAt: Number(source.updatedAt) || Date.now(),
         // 旧账号没有该字段时默认视为未启用：引入该字段前服务重启从不自动拉起账号，
@@ -83,14 +84,17 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }): Acc
     let touchedAccountId = '';
     const source: any = acc || {};
     const cleanAccount: any = {};
-    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'autoStart', 'openid', 'gid']) {
+    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'autoStart', 'openid', 'gid', 'username']) {
         if (source[key] !== undefined) cleanAccount[key] = source[key];
     }
     acc = cleanAccount;
     if (acc.id) {
         const idx = data.accounts.findIndex(a => a.id === acc.id);
         if (idx >= 0) {
-            data.accounts[idx] = { ...data.accounts[idx], ...acc, name: acc.name !== undefined ? acc.name : data.accounts[idx].name, updatedAt: Date.now() };
+            // Ownership is assigned at creation time and cannot be changed by a
+            // regular account update.
+            const { username: _ignoredOwner, ...updates } = acc as any;
+            data.accounts[idx] = { ...data.accounts[idx], ...updates, name: updates.name !== undefined ? updates.name : data.accounts[idx].name, updatedAt: Date.now() };
             touchedAccountId = String(data.accounts[idx].id || '');
         }
     } else {
@@ -104,6 +108,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }): Acc
             uin: acc.uin ? String(acc.uin) : '',
             qq: acc.qq ? String(acc.qq) : (acc.uin ? String(acc.uin) : ''),
             avatar: acc.avatar || acc.avatarUrl || '',
+            username: String((acc as any).username || 'admin').trim() || 'admin',
             openid: acc.openid ? String(acc.openid) : '',
             gid: acc.gid ? String(acc.gid) : '',
             // 新账号由随后的 startAccount 成功后写入 true；启动失败时保持 false。
@@ -131,6 +136,51 @@ function deleteAccount(id: unknown): AccountsData {
     return data;
 }
 
+function getAccountsByUser(username: string): AccountsData {
+    const all = getAccounts();
+    const owner = String(username || '').trim();
+    if (!owner) return all;
+    return {
+        accounts: all.accounts.filter(account => String(account.username || 'admin') === owner),
+        nextId: all.nextId,
+    };
+}
+
+function deleteAccountsByUser(username: string): { deletedCount: number; deletedIds: string[] } {
+    const { removeAccountConfig } = require('./account-config');
+    const owner = String(username || '').trim();
+    const data = getAccounts();
+    const deletedIds: string[] = [];
+    data.accounts = data.accounts.filter((account) => {
+        if (String(account.username || 'admin') === owner) {
+            deletedIds.push(account.id);
+            return false;
+        }
+        return true;
+    });
+    if (data.accounts.length === 0) data.nextId = 1;
+    saveAccounts(data);
+    deletedIds.forEach(id => removeAccountConfig(id));
+    return { deletedCount: deletedIds.length, deletedIds };
+}
+
+function renameAccountOwner(oldUsername: string, newUsername: string): number {
+    const from = String(oldUsername || '').trim();
+    const to = String(newUsername || '').trim();
+    if (!from || !to || from === to) return 0;
+    const data = getAccounts();
+    let changed = 0;
+    for (const account of data.accounts) {
+        if (String(account.username || 'admin') === from) {
+            account.username = to;
+            account.updatedAt = Date.now();
+            changed++;
+        }
+    }
+    if (changed > 0) saveAccounts(data);
+    return changed;
+}
+
 module.exports = {
     loadAccounts,
     saveAccounts,
@@ -138,4 +188,7 @@ module.exports = {
     normalizeAccountsData,
     addOrUpdateAccount,
     deleteAccount,
+    getAccountsByUser,
+    deleteAccountsByUser,
+    renameAccountOwner,
 };

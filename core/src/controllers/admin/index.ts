@@ -15,6 +15,7 @@ const { createModuleLogger } = require('../../services/logger');
 
 const { createAdminContext } = require('./context');
 const { mountAuthRoutes } = require('./auth-routes');
+const { mountAdminRoutes } = require('./admin-routes');
 const { mountAccountRoutes } = require('./account-routes');
 const { mountFarmRoutes } = require('./farm-routes');
 const { mountFriendRoutes } = require('./friend-routes');
@@ -34,6 +35,7 @@ const {
 const adminLogger = createModuleLogger('admin');
 
 let ctx: AdminContext | null = null;
+let cleanupTimer: NodeJS.Timeout | null = null;
 
 function startAdminServer(dataProvider: any): void {
     if (ctx) return;
@@ -76,6 +78,7 @@ function startAdminServer(dataProvider: any): void {
 
     // Mount route modules
     mountAuthRoutes(app, ctx);
+    mountAdminRoutes(app, ctx);
     mountWxLoginRoutes(app, ctx);
     mountQqLoginRoutes(app, ctx);
     mountFarmRoutes(app, ctx);
@@ -106,6 +109,13 @@ function startAdminServer(dataProvider: any): void {
     // Setup Socket.IO
     setupSocketIO(ctx);
 
+    // Drop sessions for deleted/banned users. Expired users stay logged in so
+    // they can redeem a renewal card from the panel.
+    if (!cleanupTimer) {
+        const { createCleanupExpiredUsers } = require('./middleware');
+        cleanupTimer = setInterval(createCleanupExpiredUsers(ctx), 5 * 60 * 1000);
+        cleanupTimer.unref?.();
+    }
 }
 
 function emitRealtimeStatus(accountId: string, status: any): void {

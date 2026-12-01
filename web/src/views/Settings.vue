@@ -16,8 +16,10 @@ import { useUserSettings } from '@/composables/settings/useUserSettings'
 import { useWxKickoutRelogin } from '@/composables/settings/useWxKickoutRelogin'
 import { useAdminSystemConfig } from '@/composables/useAdminSystemConfig'
 import { useSettingStore } from '@/stores/setting'
+import { useUserStore } from '@/stores/user'
 
 const settingStore = useSettingStore()
+const userStore = useUserStore()
 const route = useRoute()
 
 type SettingsTabKey = 'account' | 'account-config' | 'notification' | 'system'
@@ -57,12 +59,21 @@ watch(activeTab, (newTab) => {
   void scrollActiveTabIntoView()
 })
 
-const tabs = [
+const allTabs = [
   { key: 'account', label: '账号管理', icon: 'i-carbon-user-settings' },
   { key: 'account-config', label: '账号设置', icon: 'i-carbon-settings-adjust' },
   { key: 'notification', label: '离线设置', icon: 'i-carbon-notification' },
   { key: 'system', label: '系统配置', icon: 'i-carbon-settings-services' },
 ] as const
+
+const tabs = computed(() => allTabs.filter(tab =>
+  userStore.isAdmin || (tab.key !== 'notification' && tab.key !== 'system'),
+))
+
+watch([tabs, () => userStore.isAdmin], () => {
+  if (!tabs.value.some(tab => tab.key === activeTab.value))
+    activeTab.value = 'account'
+})
 
 const modalVisible = ref(false)
 const modalConfig = ref({
@@ -239,7 +250,8 @@ watch(currentAccountId, async () => {
 })
 
 onMounted(async () => {
-  await loadSystemConfig()
+  if (userStore.isAdmin)
+    await loadSystemConfig()
   await fetchAccounts()
   selectFirstAccountIfNeeded()
   await loadWxKickoutRelogin()

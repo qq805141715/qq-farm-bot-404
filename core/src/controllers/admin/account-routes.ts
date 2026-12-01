@@ -22,6 +22,9 @@ const {
     handleApiError,
     getAccountList,
     resolveAccId,
+    checkAccountAccess,
+    getAccessibleAccountIds,
+    adminRequired,
 } = require('./middleware');
 
 function mountAccountRoutes(app: Application, ctx: AdminContext): void {
@@ -29,8 +32,13 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     // API: 账号管理
     app.get('/api/accounts', (req: Request, res: Response) => {
         try {
-            const data = ctx.provider.getAccounts();
-            res.json({ ok: true, data });
+            const currentUser = (req as any).currentUser;
+            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const accounts = getAccountList(ctx, owner);
+            const all = ctx.provider && typeof ctx.provider.getAccounts === 'function'
+                ? ctx.provider.getAccounts()
+                : store.getAccounts();
+            res.json({ ok: true, data: { accounts, nextId: all?.nextId || 1 } });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -41,7 +49,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         try {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const rawRef = body.id || body.accountId || body.uin || req.headers['x-account-id'];
-            const accountList = getAccountList(ctx);
+            const currentUser = (req as any).currentUser;
+            const accountList = getAccountList(ctx, currentUser && currentUser.role !== 'admin' ? currentUser.username : null);
             const target = findAccountByRef(accountList, rawRef);
             if (!target || !target.id) {
                 return res.status(404).json({ ok: false, error: 'Account not found' });
@@ -74,7 +83,9 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             if (!requestedName) {
                 return res.status(400).json({ ok: false, error: '账号备注不能为空' });
             }
-            const visibleAccounts = getAccountList(ctx);
+            const currentUser = (req as any).currentUser;
+            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const visibleAccounts = getAccountList(ctx, owner);
             // 备注名可重复，不能当作账号身份键；重新登录只认显式 id 或平台内的稳定身份。
             // 微信扫码的 openid 从后端交接凭据读取（前端拿不到长凭据），QQ 有 uin/gid 时同样参与判重。
             const credentialOpenid = String(peekWxCredentialOpenid(body.code) || '').trim();
@@ -110,10 +121,27 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const updateRef = saveIntent.updateId;
             const isUpdate = saveIntent.isUpdate;
 
-            const resolvedUpdateId = isUpdate ? resolveAccId(ctx, updateRef) : '';
+            const resolvedUpdateId = isUpdate ? resolveAccId(ctx, updateRef, owner) : '';
+            if (isUpdate && !checkAccountAccess(ctx, req as any, resolvedUpdateId)) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
+            }
+            if (!isUpdate && currentUser && currentUser.role !== 'admin') {
+                const limit = Number.isFinite(Number(currentUser.accountLimit))
+                    ? Number(currentUser.accountLimit)
+                    : 2;
+                if (visibleAccounts.length >= limit) {
+                    return res.status(403).json({
+                        ok: false,
+                        error: `账号数量已达上限（${limit}个），请购买额度卡密增加额度`,
+                    });
+                }
+            }
             const payload: any = isUpdate ? { ...body, id: resolvedUpdateId || String(updateRef) } : { ...body };
+            if (!isUpdate && currentUser) {
+                payload.username = currentUser.username;
+            }
             const existingAccount = isUpdate
-                ? (ctx.provider.getAccounts().accounts || []).find((item: any) => String(item && item.id) === String(payload.id)) || null
+                ? visibleAccounts.find((item: any) => String(item && item.id) === String(payload.id)) || null
                 : null;
             if (saveIntent.match === 'identity') {
                 // 同一游戏账号重新登录：保留用户自己起的备注，只更新凭据与身份字段。
@@ -226,10 +254,15 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     app.delete('/api/accounts/:id', (req: Request, res: Response) => {
         try {
-            const resolvedId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
+            const currentUser = (req as any).currentUser;
+            const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
+            const resolvedId = resolveAccId(ctx, req.params.id, owner) || String(req.params.id || '');
+            if (!checkAccountAccess(ctx, req as any, resolvedId)) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
+            }
 
-            const before = ctx.provider.getAccounts();
-            const target = findAccountByRef(before.accounts || [], req.params.id);
+            const before = getAccountList(ctx, owner);
+            const target = findAccountByRef(before, req.params.id);
             ctx.provider.stopAccount(resolvedId);
             const data = deleteAccount(resolvedId);
             if (typeof ctx.provider.onWxAccountDeleted === 'function') {
@@ -250,6 +283,14 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const limit = Number.parseInt(req.query.limit as string) || 100;
             let list: any[] = ctx.provider.getAccountLogs ? ctx.provider.getAccountLogs(limit) : [];
             if (!Array.isArray(list)) list = [];
+            const currentUser = (req as any).currentUser;
+            if (currentUser && currentUser.role !== 'admin') {
+                const accessible = getAccessibleAccountIds(ctx, req as any);
+                list = list.filter((entry: any) => {
+                    const id = String(entry?.accountId || entry?.id || '');
+                    return accessible.includes(id);
+                });
+            }
 
             // 与当前 web 前端保持一致：直接返回数组
             res.json(list);
@@ -260,11 +301,16 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     // API: 日志
     app.get('/api/logs', (req: Request, res: Response) => {
+        const currentUser = (req as any).currentUser;
+        const owner = currentUser && currentUser.role !== 'admin' ? currentUser.username : null;
         const queryAccountIdRaw = (req.query.accountId || '').toString().trim();
-        const id = queryAccountIdRaw ? (queryAccountIdRaw === 'all' ? '' : resolveAccId(ctx, queryAccountIdRaw)) : getAccId(ctx, req);
-        // 如果没有指定账号ID，获取所有账号的日志
+        const id = queryAccountIdRaw ? (queryAccountIdRaw === 'all' ? '' : resolveAccId(ctx, queryAccountIdRaw, owner)) : getAccId(ctx, req);
+        if (id && !checkAccountAccess(ctx, req as any, id)) {
+            return res.status(403).json({ ok: false, error: '无权访问此账号' });
+        }
+        // 如果没有指定账号ID，获取所有可访问账号的日志
         if (!id) {
-            const accountIds = getAccountIds(ctx);
+            const accountIds = getAccountIds(ctx, owner);
             const allLogs: any[] = [];
             const options = {
                 limit: Number.parseInt(req.query.limit as string) || 100,
@@ -372,7 +418,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     });
 
     // API: 保存下线提醒配置
-    app.post('/api/settings/offline-reminder', async (req: Request, res: Response) => {
+    app.post('/api/settings/offline-reminder', adminRequired, async (req: Request, res: Response) => {
         try {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const channel = String(body.channel || '').trim().toLowerCase();
@@ -392,7 +438,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     });
 
     // API: 测试下线提醒推送（不落盘）
-    app.post('/api/settings/offline-reminder/test', async (req: Request, res: Response) => {
+    app.post('/api/settings/offline-reminder/test', adminRequired, async (req: Request, res: Response) => {
         try {
             const saved = store.getOfflineReminder ? store.getOfflineReminder() : {};
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -477,9 +523,10 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const autoAcceptHarvestStealHarvest = id && (typeof store.getAutoAcceptHarvestStealHarvest === 'function') ? store.getAutoAcceptHarvestStealHarvest(id) : 8;
             const autoAcceptHarvestStealSteal = id && (typeof store.getAutoAcceptHarvestStealSteal === 'function') ? store.getAutoAcceptHarvestStealSteal(id) : 1;
             const ui = store.getUI();
-            const offlineReminder = store.getOfflineReminder
+            const currentUser = (req as any).currentUser;
+            const offlineReminder = currentUser?.role === 'admin' && store.getOfflineReminder
                 ? store.getOfflineReminder()
-                : { channel: 'webhook', endpoint: '', token: '', secret: '', title: '账号下线提醒', msg: '账号下线', offlineDeleteSec: 0 };
+                : { channel: '', endpoint: '', token: '', secret: '', title: '账号下线提醒', msg: '账号下线', offlineDeleteSec: 0 };
             res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, automation, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);
@@ -499,7 +546,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.get('/api/settings/device-presets', (_req: Request, res: Response) => {
+    app.get('/api/settings/device-presets', adminRequired, (_req: Request, res: Response) => {
         try {
             res.json({ ok: true, data: getDevicePresets() });
         } catch (e: any) {
@@ -507,7 +554,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.get('/api/settings/system-config', (_req: Request, res: Response) => {
+    app.get('/api/settings/system-config', adminRequired, (_req: Request, res: Response) => {
         try {
             res.json({
                 ok: true,
@@ -534,7 +581,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         wxKickoutRelogin: DEFAULT_WX_KICKOUT_RELOGIN,
     };
 
-    app.get('/api/settings/login-config', (_req: Request, res: Response) => {
+    app.get('/api/settings/login-config', adminRequired, (_req: Request, res: Response) => {
         try {
             const loginSettings = store.getLoginSettings
                 ? store.getLoginSettings()
@@ -545,7 +592,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.post('/api/settings/login-config', (req: Request, res: Response) => {
+    app.post('/api/settings/login-config', adminRequired, (req: Request, res: Response) => {
         try {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
             const patch: Record<string, any> = {};
@@ -593,10 +640,20 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.post('/api/settings/system-config', (req: Request, res: Response) => {
+    app.post('/api/settings/system-config', adminRequired, (req: Request, res: Response) => {
         try {
             const { serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo } = req.body || {};
-            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo });
+            const existing = store.getSystemConfig ? (store.getSystemConfig() || {}) : {};
+            const saved = store.setSystemConfig({
+                ...existing,
+                serverUrl: serverUrl !== undefined ? serverUrl : existing.serverUrl,
+                clientVersion: clientVersion !== undefined ? clientVersion : existing.clientVersion,
+                wxClientVersion: wxClientVersion !== undefined ? wxClientVersion : existing.wxClientVersion,
+                platform: platform !== undefined ? platform : existing.platform,
+                os: os !== undefined ? os : existing.os,
+                timeZone: timeZone !== undefined ? timeZone : existing.timeZone,
+                deviceInfo: deviceInfo !== undefined ? deviceInfo : existing.deviceInfo,
+            });
             updateRuntimeConfig(saved);
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
                 ctx.provider.broadcastConfig('');
@@ -608,7 +665,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.post('/api/settings/system-config/reset', (_req: Request, res: Response) => {
+    app.post('/api/settings/system-config/reset', adminRequired, (_req: Request, res: Response) => {
         try {
             const saved = getDefaultSystemConfig();
             store.setSystemConfig(saved);
