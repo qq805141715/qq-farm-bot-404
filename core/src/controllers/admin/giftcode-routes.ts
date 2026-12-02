@@ -17,7 +17,7 @@ export {};
  *     本地拦掉只会让用户以为功能坏了。
  */
 
-const { createAuthRequired, getAccId, handleApiError } = require('./middleware');
+const { createAuthRequired, checkAccountAccess, getAccId, handleApiError } = require('./middleware');
 
 const MAX_ACCOUNTS_PER_REQUEST = 20;
 const ACCOUNT_GAP_MS = 400;
@@ -51,6 +51,10 @@ function mountGiftCodeRoutes(app: Application, ctx: AdminContext): void {
             if (accountIds.length === 0) return res.status(400).json({ ok: false, error: '请选择要兑换的账号' });
             if (accountIds.length > MAX_ACCOUNTS_PER_REQUEST) {
                 return res.status(400).json({ ok: false, error: `一次最多兑换 ${MAX_ACCOUNTS_PER_REQUEST} 个账号` });
+            }
+            // 批量兑换也必须逐个校验归属，避免普通用户通过 accountIds 操作别人的账号。
+            if (accountIds.some(accountId => !checkAccountAccess(ctx, req as any, accountId))) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
             }
 
             const results: any[] = [];
