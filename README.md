@@ -393,3 +393,27 @@ pnpm -C core exec tsx ../tools/audit-capture-compatibility.js <capture-dir>
 </div>
 
 - [图鉴、变异宝典与藏品](docs/collections-20261101.md)
+
+## 卡密 / 用户授权系统（card-license 分支）
+
+本分支在最新上游源码（含川蜀纪行、宠物旅行、口令兑换、密友等功能）之上，融合并加固了该项目的卡密管理系统，包含：
+
+- 卡密管理：时间卡 / 额度卡创建、批量操作、启停、免费领取开关与领取记录（卡密使用加密随机编码，大小写不敏感，领取按 IP + UA 指纹限频）；
+- 用户系统：注册需卡密、管理员/超级管理员角色、封禁/续费/过期校验、登录日志；用户会话状态实时刷新，封禁/重置密码会立即吊销会话；
+- 账号隔离：普通用户只能查看和操作自己名下的游戏账号，添加账号受账号额度限制，管理员不能越权修改其他管理员/超级管理员；
+- 机器码许可证门禁：默认关闭，`FARM_LICENSE_ENABLED=true` 时按机器码校验；
+- 前端：登录/注册/续费页与后台「卡密 / 用户 / 日志」管理面板（系统配置仍在「设置」页）。
+
+首次启动初始化管理员（按以下优先级）：
+
+1. 已有上游 `admin.json` 时自动迁移管理员账号与密码哈希；
+2. 配置环境变量后使用环境变量创建：
+
+```bash
+export FARM_ADMIN_USERNAME=admin
+export FARM_ADMIN_PASSWORD='你的强密码'
+```
+
+3. 未配置时创建默认管理员 `admin` / `admin`，请首次登录后立即修改密码。
+
+相关 API：`/api/login`、`/api/register`、`/api/card-claim/status`、`/api/card-claim/claim`、`/api/card/info/:code`、`/api/admin/cards`、`/api/admin/users`、`/api/admin/login-logs`、`/api/user/me`、`/api/user/renew`、`/api/public/renew`。

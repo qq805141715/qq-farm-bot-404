@@ -26,7 +26,7 @@ export function useAccountSettings(showAlert: (message: string, type?: AlertType
   const quotaLimit = computed(() => {
     const limit = userStore.accountLimit
     if (limit === undefined || limit === null)
-      return 3
+      return 1
     return limit
   })
   const isOverQuota = computed(() => {

@@ -16,7 +16,7 @@ const adminIndex = read('controllers/admin/index.ts');
  * 明确回 unknown 而不是伪装成「已是最新」。
  */
 test('更新接口挂在鉴权中间件后面，且检查、更新、状态三条路由齐全', () => {
-    assert.match(routes, /app\.use\('\/api\/update', createAuthRequired\(ctx\)\)/, '更新接口不能绕过鉴权');
+    assert.match(routes, /app\.use\('\/api\/update', createAuthRequired\(ctx\), adminRequired\)/, '更新接口不能绕过鉴权');
     for (const route of ['status', 'check', 'apply'])
         assert.match(routes, new RegExp(`app\\.(get|post)\\('/api/update/${route}'`), `缺少 /api/update/${route} 路由`);
     assert.match(adminIndex, /mountUpdateRoutes\(app, ctx\)/, '更新路由没有挂载到管理端');

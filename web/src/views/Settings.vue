@@ -18,9 +18,11 @@ import { useUserSettings } from '@/composables/settings/useUserSettings'
 import { useWxKickoutRelogin } from '@/composables/settings/useWxKickoutRelogin'
 import { useAdminSystemConfig } from '@/composables/useAdminSystemConfig'
 import { useSettingStore } from '@/stores/setting'
+import { useUserStore } from '@/stores/user'
 import { saveBulkAccountSettings } from '@/utils/bulk-account-settings.mjs'
 
 const settingStore = useSettingStore()
+const userStore = useUserStore()
 const route = useRoute()
 
 type SettingsTabKey = 'account' | 'account-config' | 'giftcode' | 'notification' | 'system'
@@ -52,7 +54,7 @@ watch(activeTab, (newTab) => {
   localStorage.setItem('settings-active-tab', newTab)
 })
 
-const tabs = [
+const allTabs = [
   { key: 'account', label: '账号管理', icon: 'i-carbon-user-settings' },
   { key: 'account-config', label: '账号设置', icon: 'i-carbon-settings-adjust' },
   // 口令兑换不属于任何游戏场景，也不属于单个账号的存档配置：一次可以只兑一个账号，
@@ -62,7 +64,16 @@ const tabs = [
   { key: 'system', label: '系统配置', icon: 'i-carbon-settings-services' },
 ] as const
 
-const tabOptions = tabs.map(tab => ({ value: tab.key, label: tab.label, icon: tab.icon }))
+const tabs = computed(() => allTabs.filter(tab =>
+  userStore.isAdmin || tab.key !== 'system',
+))
+
+watch([tabs, () => userStore.isAdmin], () => {
+  if (!tabs.value.some(tab => tab.key === activeTab.value))
+    activeTab.value = 'account'
+}, { immediate: true })
+
+const tabOptions = computed(() => tabs.value.map(tab => ({ value: tab.key, label: tab.label, icon: tab.icon })))
 const activeTabModel = computed({
   get: () => activeTab.value,
   set: (value: string | number) => {
@@ -147,7 +158,7 @@ const {
   wxKickoutReloginSaving,
   loadWxKickoutRelogin,
   saveWxKickoutRelogin,
-} = useWxKickoutRelogin({ currentAccountId, showAlert })
+} = useWxKickoutRelogin({ currentAccountId, showAlert, enabled: () => userStore.isAdmin })
 
 const {
   localAutomationSettings,
@@ -285,10 +296,14 @@ watch(currentAccountId, async () => {
 })
 
 onMounted(async () => {
-  await loadSystemConfig()
+  if (!userStore.userInfo)
+    await userStore.fetchUserInfo()
+  if (userStore.isAdmin)
+    await loadSystemConfig()
   await fetchAccounts()
   selectFirstAccountIfNeeded()
-  await loadWxKickoutRelogin()
+  if (userStore.isAdmin)
+    await loadWxKickoutRelogin()
   if (currentAccountId.value) {
     await loadStrategyData()
     syncLocalAutomationSettings()
@@ -394,6 +409,7 @@ onMounted(async () => {
             @test="handleTestOffline"
           />
           <WxKickoutReloginCard
+            v-if="userStore.isAdmin"
             v-model:config="wxKickoutReloginConfig"
             :status="wxKickoutReloginStatus"
             :error="wxKickoutReloginError"

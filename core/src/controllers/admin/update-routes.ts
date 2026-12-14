@@ -12,7 +12,7 @@ export {};
  */
 const fs = require('node:fs');
 const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
-const { createAuthRequired } = require('./middleware');
+const { createAuthRequired, adminRequired } = require('./middleware');
 
 const STATUS_FILE: string = getDataFile('update-status.json');
 const REQUEST_FILE: string = getDataFile('update-request.json');
@@ -34,7 +34,7 @@ function writeJson(file: string, data: any): void {
 }
 
 function mountUpdateRoutes(app: Application, ctx: AdminContext): void {
-    app.use('/api/update', createAuthRequired(ctx));
+    app.use('/api/update', createAuthRequired(ctx), adminRequired);
 
     app.get('/api/update/status', (_req: Request, res: Response) => {
         const status = readJson(STATUS_FILE) || { state: 'unknown', hasUpdate: false, checkedAt: 0 };

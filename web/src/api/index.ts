@@ -47,8 +47,35 @@ api.interceptors.response.use((response) => {
     if (error.response.status === 401) {
       if (!window.location.pathname.includes('/login')) {
         tokenRef.value = ''
+        try {
+          localStorage.removeItem('user_info')
+          localStorage.removeItem('current_account_id')
+        }
+        catch {}
         window.location.href = '/login'
         toast.warning('登录已过期，请重新登录')
+      }
+    }
+    else if (error.response.status === 403) {
+      const payload = error.response.data || {}
+      if (payload.errorType === 'expired') {
+        toast.warning(payload.error || '账号已过期，请续费后继续使用')
+        if (!window.location.pathname.includes('/renewal') && !window.location.pathname.includes('/login'))
+          window.location.href = '/renewal'
+      }
+      else if (payload.errorType === 'banned') {
+        tokenRef.value = ''
+        try {
+          localStorage.removeItem('user_info')
+          localStorage.removeItem('current_account_id')
+        }
+        catch {}
+        toast.error(payload.error || '账号已被封禁，请联系管理员')
+        if (!window.location.pathname.includes('/login'))
+          window.location.href = '/login'
+      }
+      else {
+        toast.error(String(payload.error || '没有权限执行此操作'))
       }
     }
     else if (error.response.status >= 500) {
@@ -58,7 +85,7 @@ api.interceptors.response.use((response) => {
       }
       toast.error(`服务器错误 ${error.response.status} ${error.response.statusText}`)
     }
-    else {
+    else if (error.response.status !== 403) {
       toast.error('请求失败，请联系管理员')
     }
   }

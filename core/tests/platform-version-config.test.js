@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
 const { Worker } = require('node:worker_threads');
 const test = require('node:test');
+process.env.FARM_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-platform-test-'));
 const config = require('../dist/config/config');
 
 function load(file, overrides = {}) {
@@ -144,19 +146,28 @@ test('saving or resetting connection settings never restarts live QQ or WeChat a
         const routes = new Map();
         const h = memoryStore(null);
         const { mountAccountRoutes } = load('controllers/admin/account-routes.js', { '../../models/store': h.store });
+        const register = (route, ...handlers) => routes.set(route, (req, res) => {
+            let index = 0;
+            const next = () => {
+                const handler = handlers[index++];
+                if (handler) handler(req, res, next);
+            };
+            next();
+        });
         let broadcasts = 0;
-        mountAccountRoutes({ get() {}, post: (route, handler) => routes.set(route, handler), delete() {}, put() {} }, { provider: {
+        mountAccountRoutes({ get: register, post: register, delete: register, put: register }, { provider: {
             getAccounts: () => ({ accounts: [{ id: 'qq' }, { id: 'wx' }] }),
             isAccountRunning: () => true,
             restartAccount: () => assert.fail('Must not replay a used Code or disconnect another platform'),
             broadcastConfig: () => broadcasts++,
         } });
         let response;
-        const res = { json: value => { response = value; } };
-        routes.get('/api/settings/system-config')({ body: { ...saved, wxClientVersion: 'wx-changed' } }, res);
+        const res = { status() { return this; }, json: value => { response = value; } };
+        const adminReq = { body: { ...saved, wxClientVersion: 'wx-changed' }, currentUser: { username: 'admin', role: 'admin' } };
+        routes.get('/api/settings/system-config')(adminReq, res);
         assert.equal(response.ok, true);
         assert.equal(response.data.saved.wxClientVersion, 'wx-changed');
-        routes.get('/api/settings/system-config/reset')({}, res);
+        routes.get('/api/settings/system-config/reset')(adminReq, res);
         assert.equal(response.ok, true);
         assert.equal(response.data.current.wxClientVersion, config.DEFAULT_WX_CLIENT_VERSION);
         assert.equal(broadcasts, 2);

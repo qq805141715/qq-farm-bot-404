@@ -50,6 +50,7 @@ const STATUS_POLL_MS = 60_000
 interface Options {
   currentAccountId: Ref<any>
   showAlert: (message: string, type?: 'primary' | 'danger') => void
+  enabled?: () => boolean
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number) {
@@ -78,9 +79,16 @@ export function useWxKickoutRelogin(options: Options) {
   let statusSeq = 0
   let pollTimer: ReturnType<typeof setInterval> | null = null
 
+  const isEnabled = () => (options.enabled ? options.enabled() !== false : true)
+
   // 并发调用复用同一个请求；切换账号或保存后用 force 强制刷新，
   // 并忽略过期响应，避免旧账号状态覆盖新账号。
   async function loadStatus(force = false): Promise<void> {
+    if (!isEnabled()) {
+      status.value = null
+      statusError.value = ''
+      return
+    }
     if (!force && statusRequest) return statusRequest
     const seq = ++statusSeq
     const accountId = String((options.currentAccountId.value as any) ?? '')
@@ -109,6 +117,8 @@ export function useWxKickoutRelogin(options: Options) {
   }
 
   async function load() {
+    if (!isEnabled())
+      return
     try {
       const { data } = await api.get('/api/settings/login-config')
       if (data?.ok)

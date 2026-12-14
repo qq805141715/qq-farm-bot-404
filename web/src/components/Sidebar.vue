@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 
+import RenewalModal from '@/components/RenewalModal.vue'
 import SidebarSceneSwitch from '@/components/SidebarSceneSwitch.vue'
 import UpdateModal from '@/components/UpdateModal.vue'
 import { MENU_GROUPS, menuRoutes } from '@/router/menu'
@@ -73,10 +74,11 @@ async function refreshStatusFallback() {
 onMounted(() => {
   accountStore.fetchAccounts()
   checkConnection()
-  // 上游新版本只在装了宿主机更新器时才有值，未安装时这里读到的就是 null，界面不显示徽标。
-  updateStore.fetchStatus()
-  // 获取当前用户信息
-  userStore.fetchUserInfo()
+  // 获取当前用户信息；更新状态仅管理员需要，避免普通用户请求管理员接口。
+  userStore.fetchUserInfo().then(() => {
+    if (userStore.isAdmin)
+      updateStore.fetchStatus()
+  })
 })
 
 onBeforeUnmount(() => {
@@ -207,6 +209,7 @@ watch(
 )
 
 const showThemePanel = ref(false)
+const showRenewalModal = ref(false)
 const logoutLoading = ref(false)
 
 /** 退出登录：先让后端吊销 token，再清本地凭证并回到登录页。 */
@@ -216,7 +219,13 @@ async function handleLogout() {
   logoutLoading.value = true
   try {
     await userStore.logout()
-    await router.push('/login')
+    try {
+      localStorage.removeItem('current_account_id')
+      localStorage.removeItem('user_info')
+    }
+    catch {}
+    // 整页跳转，确保上一个账号的 Pinia/WebSocket 状态彻底清空。
+    window.location.href = '/login'
   }
   finally {
     logoutLoading.value = false
@@ -282,6 +291,18 @@ async function handleLogout() {
 
     <!-- Footer -->
     <div class="sidebar-footer">
+      <div
+        v-if="!userStore.isAdmin"
+        class="sidebar-user"
+      >
+        <div class="sidebar-user-name">
+          {{ userStore.username }}
+        </div>
+        <div class="sidebar-user-expire">
+          到期：{{ userStore.expireTimeText }}
+        </div>
+      </div>
+
       <div class="sidebar-status">
         <span class="sidebar-status-dot" :class="[`is-${connectionStatus.tone}`, { 'is-pulsing': connectionStatus.pulse }]" />
         <span class="sidebar-status-text">{{ connectionStatus.text }}</span>
@@ -305,6 +326,15 @@ async function handleLogout() {
 
         <div class="sidebar-icon-group">
           <button
+            v-if="!userStore.isAdmin"
+            class="sidebar-icon-button"
+            title="续费卡密"
+            aria-label="续费卡密"
+            @click="showRenewalModal = true"
+          >
+            <span class="i-carbon-renew" />
+          </button>
+          <button
             class="sidebar-icon-button"
             :class="{ 'is-active': showThemePanel }"
             title="主题设置"
@@ -313,16 +343,6 @@ async function handleLogout() {
           >
             <span class="i-carbon-color-palette" />
           </button>
-          <a
-            href="https://github.com/xxxscarlxrd404/qq-farm-bot"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="sidebar-icon-button"
-            title="打开 GitHub 项目主页"
-            aria-label="打开 GitHub 项目主页"
-          >
-            <span class="i-carbon-logo-github" />
-          </a>
           <button
             class="sidebar-icon-button"
             :disabled="logoutLoading"
@@ -361,6 +381,7 @@ async function handleLogout() {
   </aside>
 
   <UpdateModal />
+  <RenewalModal v-model="showRenewalModal" />
 </template>
 
 <style scoped>
@@ -520,6 +541,28 @@ async function handleLogout() {
   flex: none;
   padding: 0.625rem;
   border-top: 1px solid var(--surface-border);
+}
+
+.sidebar-user {
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.sidebar-user-name {
+  overflow: hidden;
+  color: var(--text-1);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-user-expire {
+  margin-top: 2px;
+  color: var(--text-3);
 }
 
 .sidebar-status {

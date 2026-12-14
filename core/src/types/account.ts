@@ -7,6 +7,8 @@ export interface Account {
   uin: string;
   qq: string;
   avatar: string;
+  /** 账号归属用户；旧数据缺省视为 admin。 */
+  username?: string;
   nick?: string;
   /** 微信侧稳定身份（扫码 openid）；用于新增账号判重，避免同名备注互相覆盖。 */
   openid?: string;
