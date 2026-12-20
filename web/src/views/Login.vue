@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import LoginModals from '@/components/login/LoginModals.vue'
 import PasswordStrengthMeter from '@/components/login/PasswordStrengthMeter.vue'
@@ -17,6 +17,7 @@ const USERNAME_RE = /^\w+$/
 const userStore = useUserStore()
 const appStore = useAppStore()
 const route = useRoute()
+const router = useRouter()
 const gameVersion = ref('')
 const loginLinks = computed(() => appStore.loginPageConfig)
 const showUpdateLog = ref(false)
@@ -33,6 +34,9 @@ const showPasswordStrength = ref(false)
 const lockoutRemaining = ref(0)
 const rateLimitRemaining = ref(0)
 const routeUsername = computed(() => String(route.query.username || '').trim())
+const noticeMessage = computed(() => route.query.passwordChanged === '1'
+  ? '密码已修改，请使用新密码重新登录'
+  : '')
 
 const cardClaimEnabled = ref(false)
 const availableTimeCards = ref(0)
@@ -158,8 +162,12 @@ async function handleSubmit() {
           }, 500)
           return
         }
-        if (result.data?.mustChangePassword) {
+        if (result.data?.mustChangePassword === true) {
           success.value = '登录成功！请修改默认密码以确保账户安全'
+          setTimeout(() => {
+            router.replace({ path: '/settings', query: { tab: 'system' } })
+          }, 500)
+          return
         }
         setTimeout(() => {
           // 提醒通知里的自助链接会在登录后回到原页面；只接受站内相对路径。
@@ -552,9 +560,9 @@ async function fetchGameVersion() {
               </span>
             </div>
           </div>
-          <div v-if="success" class="message success-message">
+          <div v-if="success || noticeMessage" class="message success-message">
             <span class="message-icon i-carbon-checkmark-filled" />
-            {{ success }}
+            {{ success || noticeMessage }}
           </div>
         </div>
 
