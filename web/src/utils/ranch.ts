@@ -1216,7 +1216,7 @@ export interface RanchState {
   book: ReturnType<typeof mapBook>
   activities: { id: string, name: string, startTime: number, endTime: number, status: ReturnType<typeof activityStatus> }[] | null
   /** 好友列表项：巡查判据（可偷/可帮）由后端整条下发，前端只负责展示。 */
-  friends: { gid: string, name: string, avatarUrl: string, blacklisted: boolean, canSteal: boolean, canHelp: boolean, canMidwife: boolean, stealLotCount: number, midwifeCount: number, helpCount: number }[] | null
+  friends: { gid: string, name: string, avatarUrl: string, blacklisted: boolean, bigFarmLevel: number, canSteal: boolean, canHelp: boolean, canMidwife: boolean, stealLotCount: number, midwifeCount: number, helpCount: number }[] | null
   friendRanch: ReturnType<typeof mapFriendRanch>
   dailyShare: ReturnType<typeof mapDailyShare>
   dailyBenefit: ReturnType<typeof mapDailyBenefit>
@@ -1311,6 +1311,8 @@ export function mapRanchState(state?: Record<string, any> | null): RanchState | 
           name: text(friend.name) || text(friend.gid),
           avatarUrl: text(friend.avatarUrl),
           blacklisted: friend.blacklisted === true,
+          // 好友牧场等级（GameFriend field 25），自动化每日抚摸按它从高到低排；回包没带时记 0，界面不显示 Lv.0。
+          bigFarmLevel: Math.max(0, Math.floor(number(friend.bigFarmLevel, 0)) || 0),
           // 巡查判据：后端在好友名单里整条下发，界面据此标「可偷 / 可帮生产 / 可清理」。
           canSteal: friend.canSteal === true,
           canHelp: friend.canHelp === true,
@@ -1496,6 +1498,7 @@ export const RANCH_AUTOMATION_SWITCHES: ReadonlyArray<{ key: string, label: stri
   { key: 'ranch_lab_auto', label: '自动培育闪耀幼崽', desc: '在动物培育所按本周培育方案自动研究，消耗对应松果或点券并占用当周次数', group: 'own' },
   { key: 'ranch_decor_place', label: '自动放置闪耀动物装扮', desc: '有空装扮位时按品阶从高到低自动放置背包中的闪耀成体', group: 'own' },
   { key: 'ranch_decor_gift', label: '自动领取闪耀动物礼包', desc: '自动领取已放置闪耀动物掉落的闪耀礼包', group: 'own' },
+  { key: 'ranch_open_shiny_gift', label: '自动打开闪耀礼包', desc: '自动使用牧场背包里的闪耀礼包，开出闪耀幼崽/动物', group: 'own' },
   // 20 级升到 21 级时服务端下发 state=3 的一级棚，必须单独发激活请求。
   // 激活本身免费，但会改动账号状态，所以和补栏、升级一样默认关闭。
   { key: 'ranch_activate_shed', label: '自动解锁一级棚', desc: '牧场 21 级后服务端下发的一级棚需要单独解锁，解锁免费但会改动账号状态', group: 'own' },
@@ -1547,6 +1550,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
   ranch_lab_auto: false,
   ranch_decor_place: false,
   ranch_decor_gift: true,
+  // 每日自动打开背包里的闪耀礼包（300001），与后端默认值一致。
+  ranch_open_shiny_gift: true,
   // 解锁一级棚免费，但仍会改动账号状态，按保守默认关闭；上游默认开启。
   ranch_activate_shed: false,
   // 好友牧场独立总开关，只门控好友动作；旧配置中已有好友动作开启时由后端/前端迁移为开启。

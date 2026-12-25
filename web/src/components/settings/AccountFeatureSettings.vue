@@ -669,6 +669,7 @@ watch(() => props.currentAccountId, loadQixiFriends)
                 <div class="grid gap-3 sm:grid-cols-2">
                   <BaseSwitch v-model="automation.automation.land_upgrade" label="升级土地" />
                   <BaseSwitch v-model="automation.automation.fertilizer_gift" label="填充化肥" />
+                  <BaseSwitch v-model="automation.automation.open_companion_gift" label="自动打开同气连枝礼包" />
                   <BaseSwitch v-model="automation.automation.fertilizer_buy_organic" label="购买有机肥" />
                   <BaseSwitch v-model="automation.automation.fertilizer_buy_normal" label="购买无机肥" />
                 </div>
@@ -739,6 +740,8 @@ watch(() => props.currentAccountId, loadQixiFriends)
                   <BaseSwitch v-model="automation.automation.friend_bad" label="好友捣乱" />
                   <BaseSwitch v-model="automation.automation.friend_golden_bug" label="放黄金虫" />
                   <BaseSwitch v-model="automation.automation.friend_help_exp_limit" label="经验满只帮护主犬" />
+                  <BaseSwitch v-model="automation.automation.friend_close_help_harvest" label="密友4级自动帮收" />
+                  <BaseSwitch v-model="automation.automation.friend_close_help_plant" label="密友4级自动帮种（用背包种子）" />
                 </div>
               </section>
 
@@ -1044,6 +1047,7 @@ watch(() => props.currentAccountId, loadQixiFriends)
                 </p>
                 <p v-if="group.key === 'friend'" class="text-xs text-amber-600 dark:text-amber-400">
                   好友动作会真实进入好友牧场并在对方牧场内操作，抚摸与放蚊子受每日次数限制；后台每轮巡查最多拜访三位好友。
+                  每日抚摸按好友牧场等级从高到低依次进行，前一位没有可抚摸的动物或次数用完后自动顺延到下一位，次日零点（北京时间）重新从最高等级的好友开始。
                 </p>
               </section>
 
