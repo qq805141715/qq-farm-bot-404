@@ -158,6 +158,12 @@ function createDataProvider(options: DataProviderOptions) {
         clearRanchIllustratedNew: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'clearRanchIllustratedNew'),
         prepareRanchAction: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'prepareRanchAction', action, input),
         operateRanch: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRanch', action, input),
+        getRestaurantState: (accountRef: string, view = 'overview') => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantState', view),
+        operateRestaurant: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRestaurant', action, input),
+        getRestaurantCareer: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantCareer'),
+        getRestaurantBag: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBag'),
+        getRestaurantTasks: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantTasks'),
+        runRestaurantAutomation: (accountRef: string, automation?: any, options?: any) => callWorkerApi(resolveAccountRefId(accountRef), 'runRestaurantAutomation', automation, options),
         claimIllustratedRewards: (accountRef: string, type: number) => callWorkerApi(resolveAccountRefId(accountRef), 'claimIllustratedRewards', type),
         clearIllustratedNew: (accountRef: string, fruitIds: number[]) => callWorkerApi(resolveAccountRefId(accountRef), 'clearIllustratedNew', fruitIds),
         getSolarCalendar: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getSolarCalendar'),
@@ -405,9 +411,6 @@ function createDataProvider(options: DataProviderOptions) {
         sendTravelInvite: (accountRef: string, uid: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'sendTravelInvite', uid)
         ),
-        acceptTravelInvite: (accountRef: string, uid: unknown) => (
-            callWorkerApi(resolveAccountRefId(accountRef), 'acceptTravelInvite', uid)
-        ),
         claimTravelInitialItem: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelInitialItem'),
         claimTravelLetter: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelLetter'),
         claimTravelSettle: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelSettle'),
@@ -618,6 +621,9 @@ function createDataProvider(options: DataProviderOptions) {
                 }
                 if (worker && worker.status && worker.status.status && worker.status.status.avatarUrl) {
                     a.avatar = worker.status.status.avatarUrl;
+                }
+                if (worker && worker.status && worker.status.status && Number(worker.status.status.gid) > 0) {
+                    a.gid = worker.status.status.gid;
                 }
             });
             return data;

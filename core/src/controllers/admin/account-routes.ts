@@ -17,6 +17,7 @@ const { bindWxCredentialFromCode, peekWxCredentialOpenid } = require('../../serv
 const { DEFAULT_WX_KICKOUT_RELOGIN } = require('../../services/wx-login/reconnect-config');
 const { readLedger } = require('../../services/currency-ledger');
 const { readFarmLedger, readRanchLedger } = require('../../services/operation-ledger');
+const { accountKey } = require('../../services/ledger-store');
 
 const {
     getAccId,
@@ -494,19 +495,30 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const endpoint = String(cfg.endpoint || '').trim();
             const token = String(cfg.token || '').trim();
             const secret = String(cfg.secret || '').trim();
+            const smtpHost = String(cfg.smtpHost || '').trim();
+            const smtpPort = Number.parseInt(cfg.smtpPort, 10) || 465;
+            const smtpUser = String(cfg.smtpUser || '').trim();
+            const smtpPass = String(cfg.smtpPass || '').trim();
+            const senderName = String(cfg.senderName || '').trim();
+            const recipientEmail = String(cfg.recipientEmail || '').trim();
+            const emailContent = String(cfg.emailContent || '').trim();
             const titleBase = String(cfg.title || '账号下线提醒').trim();
-            const msgBase = String(cfg.msg || '账号下线').trim();
+            const msgBase = (channel === 'smtp' && emailContent)
+                ? emailContent
+                : String(cfg.msg || '账号下线').trim();
 
             if (!channel) {
                 return res.status(400).json({ ok: false, error: '推送渠道不能为空' });
             }
-            if (channel === 'webhook' && !endpoint) {
+            if (channel === 'smtp') {
+                if (!smtpHost || !smtpUser || !smtpPass || !recipientEmail) {
+                    return res.status(400).json({ ok: false, error: 'SMTP 邮件需要填写服务器地址、邮箱账号、授权码和收件人邮箱' });
+                }
+            } else if (channel === 'webhook' && !endpoint) {
                 return res.status(400).json({ ok: false, error: 'Webhook 渠道需要填写接口地址' });
-            }
-            if (channel === 'dingtalk' && !endpoint && !token) {
+            } else if (channel === 'dingtalk' && !endpoint && !token) {
                 return res.status(400).json({ ok: false, error: '钉钉渠道需要填写 Webhook 地址' });
-            }
-            if (channel !== 'webhook' && channel !== 'dingtalk' && !token) {
+            } else if (channel !== 'webhook' && channel !== 'dingtalk' && !token) {
                 return res.status(400).json({ ok: false, error: '当前推送渠道需要填写 Token' });
             }
 
@@ -519,6 +531,12 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 endpoint,
                 token,
                 secret,
+                smtpHost,
+                smtpPort,
+                smtpUser,
+                smtpPass,
+                senderName,
+                recipientEmail,
                 title: `${titleBase}（测试）`,
                 content: `${msgBase}\n\n这是一条下线提醒测试消息。\n时间: ${ts}`,
             });
@@ -747,8 +765,46 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 currency: req.query.currency,
                 limit: req.query.limit,
                 before: req.query.before ? String(req.query.before) : '',
+                reason: req.query.reason ? String(req.query.reason) : '',
+                keyword: req.query.keyword ? String(req.query.keyword) : '',
             });
             res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 货币流水导出 CSV（受 /api 统一鉴权保护；字段与页面明细一致，时间用服务端时区）
+    app.get('/api/currency-ledger/export', (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        try {
+            const { currencyLedgerCsv } = require('../../services/ledger-export');
+            // 导出不受页面单页上限约束：一次读出该时间范围内最多 MAX_EXPORT_ROWS 条（按分页循环读满）
+            const allEntries: any[] = [];
+            let before = '';
+            let timeZone = '';
+            const MAX_EXPORT_ROWS = 50000;
+            const MAX_PAGES = 100;
+            for (let page = 0; page < MAX_PAGES && allEntries.length < MAX_EXPORT_ROWS; page++) {
+                const data = readLedger(id, {
+                    days: req.query.days,
+                    currency: req.query.currency,
+                    reason: req.query.reason ? String(req.query.reason) : '',
+                    keyword: req.query.keyword ? String(req.query.keyword) : '',
+                    limit: 500,
+                    before,
+                });
+                timeZone = data.timeZone || timeZone;
+                allEntries.push(...data.entries);
+                if (!data.hasMore || !data.nextCursor) break;
+                before = data.nextCursor;
+            }
+            const csv = currencyLedgerCsv({ entries: allEntries, timeZone }, { timeZone });
+            const stamp = formatSystemDateTime24().replace(/[-: ]/g, '').slice(0, 12);
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="currency-ledger-${accountKey(id)}-${stamp}.csv"`);
+            res.send(csv);
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -771,6 +827,38 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             };
             const data = scene === 'ranch' ? readRanchLedger(id, query) : readFarmLedger(id, query);
             res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 农作物流水 / 牧场流水导出 CSV（受 /api 统一鉴权保护；scene 决定读哪个账本）
+    app.get('/api/operation-ledger/export', (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        const scene = String(req.query.scene || 'farm');
+        if (scene !== 'farm' && scene !== 'ranch') {
+            return res.status(400).json({ ok: false, error: 'scene 只能是 farm 或 ranch' });
+        }
+        try {
+            const { operationLedgerCsv } = require('../../services/ledger-export');
+            const allEntries: any[] = [];
+            let before = '';
+            const MAX_EXPORT_ROWS = 50000;
+            const MAX_PAGES = 100;
+            for (let page = 0; page < MAX_PAGES && allEntries.length < MAX_EXPORT_ROWS; page++) {
+                const data = scene === 'ranch'
+                    ? readRanchLedger(id, { days: req.query.days, op: req.query.op ? String(req.query.op) : '', limit: 500, before })
+                    : readFarmLedger(id, { days: req.query.days, op: req.query.op ? String(req.query.op) : '', limit: 500, before });
+                allEntries.push(...data.entries);
+                if (!data.hasMore || !data.nextCursor) break;
+                before = data.nextCursor;
+            }
+            const csv = operationLedgerCsv({ entries: allEntries }, { type: scene });
+            const stamp = formatSystemDateTime24().replace(/[-: ]/g, '').slice(0, 12);
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="${scene}-ledger-${accountKey(id)}-${stamp}.csv"`);
+            res.send(csv);
         } catch (e: any) {
             handleApiError(res, e);
         }
