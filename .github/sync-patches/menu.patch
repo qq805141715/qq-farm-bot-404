@@ -1,11 +1,11 @@
 diff --git a/web/src/router/menu.ts b/web/src/router/menu.ts
-index c7466e07..d0fa19db 100644
+index a9ad9d0b..fc6b4017 100644
 --- a/web/src/router/menu.ts
 +++ b/web/src/router/menu.ts
-@@ -132,3 +132,15 @@ export const menuRoutes: MenuItem[] = [
-     component: () => import('@/views/Restaurant.vue'),
-   },
- ]
+@@ -161,3 +161,16 @@ export const menuRoutes: MenuItem[] = [
+ export function getSceneMenuItems(scene: GameScene) {
+   return menuRoutes.filter(item => item.scenes.includes(scene))
+ }
 +
 +// 卡密后台入口作为自定义路由在数组末尾追加，避免与上游在数组尾部新增页面时反复冲突。
 +menuRoutes.push({
@@ -16,5 +16,6 @@ index c7466e07..d0fa19db 100644
 +  icon: 'i-carbon-settings-adjust',
 +  component: () => import('@/views/AdminPanel.vue'),
 +  adminOnly: true,
++  scenes: ALL_SCENES,
 +  group: 'system',
 +})

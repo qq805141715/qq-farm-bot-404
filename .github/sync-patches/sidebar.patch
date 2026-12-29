@@ -1,8 +1,8 @@
 diff --git a/web/src/components/Sidebar.vue b/web/src/components/Sidebar.vue
-index 981daaf1..d582feb2 100644
+index 6199a672..526860f8 100644
 --- a/web/src/components/Sidebar.vue
 +++ b/web/src/components/Sidebar.vue
-@@ -7,6 +7,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+@@ -6,6 +6,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
  
  import { useRoute, useRouter } from 'vue-router'
  import api from '@/api'
@@ -10,8 +10,8 @@ index 981daaf1..d582feb2 100644
 +import RenewalModal from '@/components/RenewalModal.vue'
  import SidebarSceneSwitch from '@/components/SidebarSceneSwitch.vue'
  import UpdateModal from '@/components/UpdateModal.vue'
- import { MENU_GROUPS, menuRoutes } from '@/router/menu'
-@@ -75,10 +77,11 @@ async function refreshStatusFallback() {
+ import { getSceneMenuItems, MENU_GROUPS } from '@/router/menu'
+@@ -74,10 +76,11 @@ async function refreshStatusFallback() {
  onMounted(() => {
    accountStore.fetchAccounts()
    checkConnection()
@@ -27,7 +27,7 @@ index 981daaf1..d582feb2 100644
  })
  
  onBeforeUnmount(() => {
-@@ -215,6 +218,7 @@ watch(
+@@ -211,6 +214,7 @@ watch(
  )
  
  const showThemePanel = ref(false)
@@ -35,7 +35,7 @@ index 981daaf1..d582feb2 100644
  const logoutLoading = ref(false)
  
  function selectThemeMode(mode: ThemeMode) {
-@@ -232,7 +236,13 @@ async function handleLogout() {
+@@ -228,7 +232,13 @@ async function handleLogout() {
    logoutLoading.value = true
    try {
      await userStore.logout()
@@ -50,7 +50,7 @@ index 981daaf1..d582feb2 100644
    }
    finally {
      logoutLoading.value = false
-@@ -298,6 +308,18 @@ async function handleLogout() {
+@@ -294,6 +304,18 @@ async function handleLogout() {
  
      <!-- Footer -->
      <div class="sidebar-footer">
@@ -69,7 +69,7 @@ index 981daaf1..d582feb2 100644
        <div class="sidebar-status">
          <span class="sidebar-status-dot" :class="[`is-${connectionStatus.tone}`, { 'is-pulsing': connectionStatus.pulse }]" />
          <span class="sidebar-status-text">{{ connectionStatus.text }}</span>
-@@ -320,6 +342,15 @@ async function handleLogout() {
+@@ -316,6 +338,15 @@ async function handleLogout() {
          </span>
  
          <div class="sidebar-icon-group">
@@ -85,7 +85,7 @@ index 981daaf1..d582feb2 100644
            <button
              class="sidebar-icon-button"
              :class="{ 'is-active': showThemePanel }"
-@@ -329,16 +360,6 @@ async function handleLogout() {
+@@ -325,16 +356,6 @@ async function handleLogout() {
            >
              <span class="i-carbon-color-palette" />
            </button>
@@ -102,7 +102,7 @@ index 981daaf1..d582feb2 100644
            <button
              class="sidebar-icon-button"
              :disabled="logoutLoading"
-@@ -400,6 +421,7 @@ async function handleLogout() {
+@@ -396,6 +417,7 @@ async function handleLogout() {
    </aside>
  
    <UpdateModal />
@@ -110,7 +110,7 @@ index 981daaf1..d582feb2 100644
  </template>
  
  <style scoped>
-@@ -571,6 +593,28 @@ async function handleLogout() {
+@@ -567,6 +589,28 @@ async function handleLogout() {
    border-top: 1px solid var(--surface-border);
  }
  

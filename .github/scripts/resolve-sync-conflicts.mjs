@@ -23,6 +23,7 @@ const recipes = new Map([
   ['core/src/runtime/relogin-reminder.ts', '.github/sync-patches/relogin-reminder.patch'],
   ['web/src/components/Sidebar.vue', '.github/sync-patches/sidebar.patch'],
   ['web/src/router/menu.ts', '.github/sync-patches/menu.patch'],
+  ['web/src/router/index.ts', '.github/sync-patches/router-index.patch'],
 ])
 
 function conflicts() {
@@ -87,8 +88,17 @@ if (sidebar.includes('i-carbon-logo-github') || /href="https:\/\/github\.com\/mu
 
 const menuFile = path.join(root, 'web/src/router/menu.ts')
 const menu = fs.readFileSync(menuFile, 'utf8')
-if (!menu.includes("path: 'admin'") || !menu.includes("path: 'restaurant'")) {
-  fail('Policy check failed: menu.ts must expose both the restaurant and card admin entries')
+if (!menu.includes("path: 'admin'") || !menu.includes('restaurantView') || !menu.includes('getSceneMenuItems')) {
+  fail('Policy check failed: menu.ts must expose both the restaurant scene routes and the card admin entry')
 }
 
-console.log('Upstream sync policy checks passed (sidebar link removed, restaurant + admin menu present).')
+const routerIndexFile = path.join(root, 'web/src/router/index.ts')
+const routerIndex = fs.readFileSync(routerIndexFile, 'utf8')
+if (!routerIndex.includes('sceneRouteComponent(route)') || !routerIndex.includes('meta: { adminOnly: route.adminOnly === true }')) {
+  fail('Policy check failed: router index.ts must keep scene route components and the admin-only route guard')
+}
+if (!routerIndex.includes("path: '/renewal', name: 'renewal'")) {
+  fail('Policy check failed: router index.ts must keep the card renewal page route')
+}
+
+console.log('Upstream sync policy checks passed (sidebar link removed, scene routes + card admin + renewal route present).')
