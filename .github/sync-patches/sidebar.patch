@@ -1,0 +1,141 @@
+diff --git a/web/src/components/Sidebar.vue b/web/src/components/Sidebar.vue
+index 981daaf1..d582feb2 100644
+--- a/web/src/components/Sidebar.vue
++++ b/web/src/components/Sidebar.vue
+@@ -7,6 +7,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+ 
+ import { useRoute, useRouter } from 'vue-router'
+ import api from '@/api'
++
++import RenewalModal from '@/components/RenewalModal.vue'
+ import SidebarSceneSwitch from '@/components/SidebarSceneSwitch.vue'
+ import UpdateModal from '@/components/UpdateModal.vue'
+ import { MENU_GROUPS, menuRoutes } from '@/router/menu'
+@@ -75,10 +77,11 @@ async function refreshStatusFallback() {
+ onMounted(() => {
+   accountStore.fetchAccounts()
+   checkConnection()
+-  // 上游新版本只在装了宿主机更新器时才有值，未安装时这里读到的就是 null，界面不显示徽标。
+-  updateStore.fetchStatus()
+-  // 获取当前用户信息
+-  userStore.fetchUserInfo()
++  // 获取当前用户信息；更新状态仅管理员需要，避免普通用户请求管理员接口。
++  userStore.fetchUserInfo().then(() => {
++    if (userStore.isAdmin)
++      updateStore.fetchStatus()
++  })
+ })
+ 
+ onBeforeUnmount(() => {
+@@ -215,6 +218,7 @@ watch(
+ )
+ 
+ const showThemePanel = ref(false)
++const showRenewalModal = ref(false)
+ const logoutLoading = ref(false)
+ 
+ function selectThemeMode(mode: ThemeMode) {
+@@ -232,7 +236,13 @@ async function handleLogout() {
+   logoutLoading.value = true
+   try {
+     await userStore.logout()
+-    await router.push('/login')
++    try {
++      localStorage.removeItem('current_account_id')
++      localStorage.removeItem('user_info')
++    }
++    catch {}
++    // 整页跳转，确保上一个账号的 Pinia/WebSocket 状态彻底清空。
++    window.location.href = '/login'
+   }
+   finally {
+     logoutLoading.value = false
+@@ -298,6 +308,18 @@ async function handleLogout() {
+ 
+     <!-- Footer -->
+     <div class="sidebar-footer">
++      <div
++        v-if="!userStore.isAdmin"
++        class="sidebar-user"
++      >
++        <div class="sidebar-user-name">
++          {{ userStore.username }}
++        </div>
++        <div class="sidebar-user-expire">
++          到期：{{ userStore.expireTimeText }}
++        </div>
++      </div>
++
+       <div class="sidebar-status">
+         <span class="sidebar-status-dot" :class="[`is-${connectionStatus.tone}`, { 'is-pulsing': connectionStatus.pulse }]" />
+         <span class="sidebar-status-text">{{ connectionStatus.text }}</span>
+@@ -320,6 +342,15 @@ async function handleLogout() {
+         </span>
+ 
+         <div class="sidebar-icon-group">
++          <button
++            v-if="!userStore.isAdmin"
++            class="sidebar-icon-button"
++            title="续费卡密"
++            aria-label="续费卡密"
++            @click="showRenewalModal = true"
++          >
++            <span class="i-carbon-renew" />
++          </button>
+           <button
+             class="sidebar-icon-button"
+             :class="{ 'is-active': showThemePanel }"
+@@ -329,16 +360,6 @@ async function handleLogout() {
+           >
+             <span class="i-carbon-color-palette" />
+           </button>
+-          <a
+-            href="https://github.com/muyuewang/qq-farm-bot-404"
+-            target="_blank"
+-            rel="noopener noreferrer"
+-            class="sidebar-icon-button"
+-            title="打开 GitHub 项目主页"
+-            aria-label="打开 GitHub 项目主页"
+-          >
+-            <span class="i-carbon-logo-github" />
+-          </a>
+           <button
+             class="sidebar-icon-button"
+             :disabled="logoutLoading"
+@@ -400,6 +421,7 @@ async function handleLogout() {
+   </aside>
+ 
+   <UpdateModal />
++  <RenewalModal v-model="showRenewalModal" />
+ </template>
+ 
+ <style scoped>
+@@ -571,6 +593,28 @@ async function handleLogout() {
+   border-top: 1px solid var(--surface-border);
+ }
+ 
++.sidebar-user {
++  margin-bottom: 0.5rem;
++  padding: 0.5rem 0.625rem;
++  border-radius: var(--r-sm);
++  background: var(--surface-2);
++  font-size: 0.75rem;
++  line-height: 1.35;
++}
++
++.sidebar-user-name {
++  overflow: hidden;
++  color: var(--text-1);
++  font-weight: 600;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.sidebar-user-expire {
++  margin-top: 2px;
++  color: var(--text-3);
++}
++
+ .sidebar-status {
+   display: flex;
+   align-items: center;

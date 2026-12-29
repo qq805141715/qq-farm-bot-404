@@ -1,0 +1,20 @@
+diff --git a/web/src/router/menu.ts b/web/src/router/menu.ts
+index c7466e07..d0fa19db 100644
+--- a/web/src/router/menu.ts
++++ b/web/src/router/menu.ts
+@@ -132,3 +132,15 @@ export const menuRoutes: MenuItem[] = [
+     component: () => import('@/views/Restaurant.vue'),
+   },
+ ]
++
++// 卡密后台入口作为自定义路由在数组末尾追加，避免与上游在数组尾部新增页面时反复冲突。
++menuRoutes.push({
++  path: 'admin',
++  name: 'admin',
++  label: '后台',
++  description: '卡密、用户与登录日志管理',
++  icon: 'i-carbon-settings-adjust',
++  component: () => import('@/views/AdminPanel.vue'),
++  adminOnly: true,
++  group: 'system',
++})

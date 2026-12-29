@@ -61,6 +61,17 @@ jobs:
         run: |
           before="$(git rev-parse HEAD)"
           if git merge --no-edit upstream/main; then
+            # Keep the custom policy files in sync even when git merged cleanly
+            # (for example if upstream re-adds the sidebar GitHub link test).
+            if ! node .github/scripts/resolve-sync-conflicts.mjs; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              echo "conflict=true" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            if [ -n "$(git status --porcelain)" ]; then
+              git add -A
+              git commit --amend --no-edit
+            fi
             after="$(git rev-parse HEAD)"
             if [ "$before" != "$after" ]; then
               echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -68,26 +79,18 @@ jobs:
               echo "changed=false" >> "$GITHUB_OUTPUT"
             fi
           else
-            # Custom policy: keep the sidebar free of the upstream GitHub source link.
-            # Resolve only that known conflict automatically and drop the upstream link test;
-            # any other conflict still fails and reports.
-            conflicts="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
-            if [ "$conflicts" = "web/src/components/Sidebar.vue " ]; then
-              git checkout --ours web/src/components/Sidebar.vue
-              git add web/src/components/Sidebar.vue
-              git rm -f web/tests/sidebar-github-link.test.mjs >/dev/null 2>&1 || true
-              if git diff --name-only --diff-filter=U | grep -q .; then
-                git merge --abort || true
-                echo "changed=false" >> "$GITHUB_OUTPUT"
-                echo "conflict=true" >> "$GITHUB_OUTPUT"
+            # Known conflicts: take upstream latest for the file, then re-apply the
+            # maintained custom patch with `git apply --3way`. Unknown conflicts or a
+            # patch that no longer applies fail loudly so we never silently drop either
+            # upstream features or card-license features.
+            if node .github/scripts/resolve-sync-conflicts.mjs; then
+              git add -A
+              git commit --no-edit
+              after="$(git rev-parse HEAD)"
+              if [ "$before" != "$after" ]; then
+                echo "changed=true" >> "$GITHUB_OUTPUT"
               else
-                git commit --no-edit
-                after="$(git rev-parse HEAD)"
-                if [ "$before" != "$after" ]; then
-                  echo "changed=true" >> "$GITHUB_OUTPUT"
-                else
-                  echo "changed=false" >> "$GITHUB_OUTPUT"
-                fi
+                echo "changed=false" >> "$GITHUB_OUTPUT"
               fi
             else
               git merge --abort || true
