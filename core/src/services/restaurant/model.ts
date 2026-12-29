@@ -260,6 +260,7 @@ function mapDishSlot(s: any, kindHint: number, unlockLevel: number = 0): any {
         dishLevel: dish?.level || 0,
         dishIcon: dish?.icon || '',
         stock: num(s.remaining),
+        stockKnown: s.remaining != null && Number.isSafeInteger(Number(s.remaining)) && Number(s.remaining) >= 0,
         maxStock: num(s.capacity),
     };
 }
@@ -378,10 +379,27 @@ function mapRecipeProgress(rp: any): any {
 
 function mapRecipeOverview(reply: any): any {
     const rawMap = reply?.recipes || {};
-    const recipes = Object.keys(rawMap).map((key: string) => {
+    const mapped = new Map<number, any>();
+    const conflicts = new Set<number>();
+    for (const key of Object.keys(rawMap)) {
         const value = rawMap[key];
-        return mapRecipeProgress(value && value.dish_id !== undefined ? value : { dish_id: key, ...value });
-    }).filter(Boolean);
+        if (!value) continue;
+        // protobufjs uses 8-byte strings for int64 map keys. An inherited zero is not an explicit ID.
+        const id = /^[1-9]\d*$/.test(key) ? Number(key)
+            : key.length === 8 ? Number(require('protobufjs').util.longFromHash(key, false).toString()) : NaN;
+        if (!Number.isSafeInteger(id) || id <= 0 || mapped.has(id) ||
+            (Object.hasOwn(value, 'dish_id') && num(value.dish_id) !== id)) {
+            conflicts.add(id);
+            conflicts.add(num(value.dish_id));
+            continue;
+        }
+        const recipe = mapRecipeProgress({ ...value, dish_id: id });
+        if (!Object.hasOwn(value, 'recipe_state') || !Number.isInteger(value.recipe_state))
+            recipe.notMastered = false;
+        mapped.set(id, recipe);
+    }
+    for (const id of conflicts) mapped.delete(id);
+    const recipes = Array.from(mapped.values());
     return {
         cuisineId: num(reply?.cuisine_id),
         cuisineChangesUsed: num(reply?.cuisine_changes_used),
@@ -412,6 +430,7 @@ function mapLayout(layout: any): any {
                 instanceId: num(f.instance_id),
                 furnitureCfgId: itemId,
                 itemId,
+                baseId: furnitureInfo(itemId).baseId,
                 skinId,
                 level: num(f.level),
                 pos: {
@@ -454,6 +473,7 @@ function mapHireOption(o: any): any {
         optionId: num(o.tier_id),
         cost: num(o.wage),
         wage: num(o.wage),
+        wagePresent: Object.hasOwn(o, 'wage') && /^\d+$/.test(String(o.wage)),
         durationSec,
         durationName: durationSec === 21600 ? '6 小时' : durationSec === 43200 ? '12 小时' : durationSec === 86400 ? '24 小时' : `${Math.round(durationSec / 3600)} 小时`,
     };
@@ -593,6 +613,7 @@ function mapBag(reply: any, bagType = 3, amounts?: Map<number, number>): any {
             name: itemName(id),
             count: num(x.count),
             realCount: amounts && amounts.has(id) ? amounts.get(id) : num(x.count),
+            locked: !!(x.locked || x.is_locked),
             desc: str(meta.desc),
             effectDesc: str(meta.effectDesc),
             canUse: num(meta.canUse) === 1,
@@ -673,7 +694,9 @@ function mapMallProduct(g: any, fallbackSlot: number = 0, balances: Map<number, 
     const discountStartMs = tsMs(g?.promotion_start_time ?? g?.discount_start_time);
     const discountEndMs = tsMs(g?.promotion_end_time ?? g?.discount_end_time);
     const saleEndMs = tsMs(g?.discount_end_time ?? g?.end_time);
-    const hasDiscount = discountPrice > 0 && (discountEndMs > 0 || discountStartMs > 0) && (!discountEndMs || discountEndMs > Date.now());
+    const now = Date.now();
+    const hasDiscount = discountPrice > 0 && (discountEndMs > 0 || discountStartMs > 0) &&
+        discountStartMs <= now && (!discountEndMs || now < discountEndMs);
     const priceCount = isFree ? 0 : (hasDiscount ? discountPrice : unitPrice);
     const shareRaw = g?.share || null;
     const share = shareRaw ? {
@@ -693,6 +716,7 @@ function mapMallProduct(g: any, fallbackSlot: number = 0, balances: Map<number, 
     else if (share?.shareOnly && share.status !== 2) unavailableReason = '需先分享';
     else if (adOnly) unavailableReason = '需通过广告获取';
     else if (!isFree && balances && priceCount > 0) {
+        // 货币余额取自仓库资产快照；面板的货币余额同源，仓库里没有该货币即视为余额为 0。
         const balance = num(balances.get(currencyId));
         if (balance < priceCount) unavailableReason = '余额不足';
     }
@@ -747,6 +771,9 @@ function mapMallProduct(g: any, fallbackSlot: number = 0, balances: Map<number, 
         available: canBuy,
         canBuy,
         unavailableReason,
+        // 附加信息：当前货币余额与余额是否被仓库快照收录（不影响可购买判定）。
+        balance: balances ? num(balances.get(currencyId)) : null,
+        balanceKnown: !!balances && balances.has(currencyId),
     };
 }
 
@@ -797,7 +824,7 @@ function mapStudyDispatch(d: any, friends: any[] = []): any {
     const pending = num(d.pending_proficiency);
     const gained = num(d.gained_proficiency);
     return {
-        dispatchId: num(d.dispatch_id),
+        dispatchId: Number.isSafeInteger(num(d.dispatch_id)) ? num(d.dispatch_id) : str(d.dispatch_id),
         status,
         statusName: STUDY_STATUS_NAMES[status] || `状态 ${status || '未知'}`,
         endReason: num(d.end_reason),
@@ -895,6 +922,7 @@ function mapFurnitureItem(goods: any, reply: any, isSkin: boolean): any {
         itemCount: num(goods?.item_count),
         unlocked: !!goods?.unlocked,
         furnitureCfgId: itemId,
+        baseId: furniture.baseId,
         category: furniture.category,
         name: furniture.name,
         furnitureType: furniture.type,
@@ -1224,21 +1252,33 @@ function mapBattlePassActivity(reply: any): any {
     if (!entry) return null;
     const head = entry.activity || {};
     const fund = entry.growth_fund || {};
-    const groups = (fund.groups || []).map((g: any) => ({
-        groupId: num(g.group_id),
-        unlocked: !!g.unlocked,
-        level: num(g.level),
-        hasClaimable: !!g.has_claimable_reward,
-        tiers: (g.tiers || []).map((t: any) => mapGrowthTier(t)).sort((a: any, b: any) => a.tierId - b.tierId),
-    }));
-    let rawTiers = Array.isArray(fund.tiers) && fund.tiers.length
-        ? fund.tiers
-        : groups.flatMap((g: any) => g.tiers.map((t: any) => ({ ...t, raw: true })));
-    if (!Array.isArray(fund.tiers) || !fund.tiers.length) {
-        rawTiers = (fund.groups || []).flatMap((g: any) => (g.tiers || []).map((t: any) => mapGrowthTier(t)));
-    }
-    const tiers = (Array.isArray(fund.tiers) && fund.tiers.length ? fund.tiers.map((t: any) => mapGrowthTier(t)) : rawTiers)
-        .sort((a: any, b: any) => a.groupId - b.groupId || a.tierId - b.tierId);
+const fundUnlocked = !!fund.unlocked;
+    const groupUnlockedById = new Map<number, boolean>();
+    const groups = (fund.groups || []).map((g: any) => {
+        const groupId = num(g.group_id);
+        const unlocked = !!g.unlocked;
+        if (groupId > 0) groupUnlockedById.set(groupId, unlocked);
+        return {
+            groupId,
+            unlocked,
+            level: num(g.level),
+            hasClaimable: !!g.has_claimable_reward,
+            tiers: (g.tiers || [])
+                .map((t: any) => mapGrowthTier(t, { groupId, groupUnlocked: unlocked, fundUnlocked }))
+                .sort((a: any, b: any) => a.tierId - b.tierId),
+        };
+    });
+    const tiers = (Array.isArray(fund.tiers) && fund.tiers.length
+        ? fund.tiers.map((t: any) => {
+            const gid = num(t.group_id);
+            return mapGrowthTier(t, {
+                groupId: gid,
+                groupUnlocked: groupUnlockedById.has(gid) ? groupUnlockedById.get(gid) : undefined,
+                fundUnlocked,
+            });
+        })
+        : groups.flatMap((g: any) => g.tiers)
+    ).sort((a: any, b: any) => a.groupId - b.groupId || a.tierId - b.tierId);
     const claimableTierIds = Array.from(new Set(tiers.filter((t: any) => t.canClaim).map((t: any) => t.tierId)));
     const beginSec = num(head.begin_time);
     const endSec = num(head.end_time);
@@ -1250,7 +1290,7 @@ function mapBattlePassActivity(reply: any): any {
         endSec,
         beginMs: tsMs(beginSec),
         endMs: tsMs(endSec),
-        unlocked: !!fund.unlocked,
+        unlocked: fundUnlocked,
         level: num(fund.level),
         score: num(fund.score),
         passType: num(fund.pass_type),
@@ -1266,14 +1306,18 @@ function mapBattlePassActivity(reply: any): any {
     };
 }
 
-function mapGrowthTier(t: any): any {
-    const groupId = num(t.group_id);
+function mapGrowthTier(t: any, context?: { groupId?: number; groupUnlocked?: boolean; fundUnlocked?: boolean }): any {
+    const groupId = num(t.group_id) || num(context?.groupId);
     const reached = !!t.reached || num(t.state) === 2 && !t.free_claimed && !t.paid_claimed;
     const freeClaimed = !!t.free_claimed;
     const paidClaimed = !!t.paid_claimed;
     const freeRewards = mapItemChanges(t.free_reward || []);
     const paidRewards = mapItemChanges(t.reward || []);
-    const canClaim = !!t.claimable || (num(t.state) === 2 && reached);
+// 付费进阶轨道未解锁（groupUnlocked === false）或免费档已领且付费未解锁时，
+    // 服务端会返回 state=2、reached=true、claimable=false；不得误判为可领，避免反复空领。
+    const groupLocked = context?.groupUnlocked === false;
+    const claimedAllAvailable = freeClaimed && (paidClaimed || context?.fundUnlocked === false);
+    const canClaim = !!t.claimable || (!groupLocked && !claimedAllAvailable && num(t.state) === 2 && reached);
     return {
         tierId: num(t.tier_id),
         groupId,

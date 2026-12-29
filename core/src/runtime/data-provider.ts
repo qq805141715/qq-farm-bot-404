@@ -1,6 +1,7 @@
 export {};
 const { findAccountByRef, normalizeAccountRef, resolveAccountId: resolveAccountIdByList } = require('../services/account-resolver');
 const { getSchedulerRegistrySnapshot } = require('../services/scheduler');
+const { refreshStatusNextChecks } = require('./runtime-state');
 
 interface DataProviderOptions {
     workers: Record<string, any>;
@@ -108,11 +109,11 @@ function createDataProvider(options: DataProviderOptions) {
             if (!accountId) return buildDefaultStatus('');
             const w = workers[accountId];
             if (!w || !w.status) return buildDefaultStatus(accountId);
-            return {
+            return refreshStatusNextChecks({
                 ...buildDefaultStatus(accountId),
                 ...normalizeStatusForPanel(w.status, accountId, w.name),
                 wsError: w.wsError || null,
-            };
+            });
         },
 
         getLogs: (accountRef: string, optionsOrLimit?: any) => {
@@ -171,6 +172,9 @@ function createDataProvider(options: DataProviderOptions) {
         getRestaurantCareer: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantCareer'),
         getRestaurantBag: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBag'),
         getRestaurantTasks: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantTasks'),
+        getRestaurantAutomationReport: (ref: string) => callWorkerApi(resolveAccountRefId(ref), 'getRestaurantAutomationReport'),
+        previewRestaurantAutomation: (ref: string) => callWorkerApi(resolveAccountRefId(ref), 'previewRestaurantAutomation'),
+        reviewRestaurantAutomation: (ref: string, id: string) => callWorkerApi(resolveAccountRefId(ref), 'reviewRestaurantAutomation', id),
         runRestaurantAutomation: (accountRef: string, automation?: any, options?: any) => callWorkerApi(resolveAccountRefId(accountRef), 'runRestaurantAutomation', automation, options),
         claimIllustratedRewards: (accountRef: string, type: number) => callWorkerApi(resolveAccountRefId(accountRef), 'claimIllustratedRewards', type),
         clearIllustratedNew: (accountRef: string, fruitIds: number[]) => callWorkerApi(resolveAccountRefId(accountRef), 'clearIllustratedNew', fruitIds),
