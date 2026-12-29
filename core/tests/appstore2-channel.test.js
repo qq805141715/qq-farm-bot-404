@@ -21,29 +21,32 @@ const NOW = 1_800_000_000_000;
 const GUID = 'fedcba9876543210fedcba9876543210';
 const HOST = 'wxd44977328b36e647';
 
-test('应用宝2渠道注册：旧应用宝仍是应用宝与默认，应用宝2占第二项并在开放后可选', () => {
+test('应用宝2是唯一应用宝类可选渠道，电脑管家修复后启用并成为默认', () => {
     const channels = listChannels();
     assert.deepEqual(channels.map(item => item.id), [
-        'appstore',
+        'pcmgr',
         'appstore2',
         'gameassist',
         'ldplayer',
         'qbbrowser',
-        'pcmgr',
     ]);
     const legacy = channels.find(item => item.id === 'appstore');
+    const pcmgr = channels.find(item => item.id === 'pcmgr');
     const appstore2 = channels.find(item => item.id === 'appstore2');
-    assert.equal(legacy.label, '应用宝');
-    assert.equal(legacy.available, true);
+    assert.equal(legacy, undefined, '旧应用宝不再出现在可选渠道列表');
+    assert.equal(pcmgr.label, '腾讯电脑管家');
+    assert.equal(pcmgr.available, true);
     assert.equal(appstore2.label, '应用宝2');
     assert.equal(appstore2.available, true);
     assert.equal(appstore2.host_app_id, HOST);
     assert.equal(appstore2.can_refresh, true);
-    assert.equal(defaultChannel(), 'appstore');
-    assert.equal(getChannel().id, 'appstore');
+    assert.equal(defaultChannel(), 'pcmgr');
+    assert.equal(getChannel().id, 'pcmgr');
     assert.equal(getChannel('appstore2'), CHANNELS.appstore2);
     assert.equal(isChannelAvailable('appstore2'), true);
-    assert.equal(isChannelAvailable('appstore'), true);
+    assert.equal(isChannelAvailable('pcmgr'), true);
+    assert.equal(isChannelAvailable('appstore'), false);
+    assert.equal(CHANNELS.appstore.label, '应用宝', '旧凭据仍能按 provider=appstore 解析');
 
     assert.throws(
         () => CHANNELS.appstore2.buildOAuth(),

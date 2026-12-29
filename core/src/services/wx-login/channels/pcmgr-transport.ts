@@ -32,6 +32,8 @@ export function encodeVarint(value: number | bigint): Buffer {
 
 export interface PbField {
     int?: number;
+    /** varint 原始值，int64 可能超过 JS Number 安全整数范围。 */
+    big?: bigint;
     bytes?: Buffer;
 }
 
@@ -53,7 +55,7 @@ export function readTopLevel(raw: Buffer, stage = 'rpc'): Map<number, PbField> {
                 if (!(byte & 0x80)) break;
                 shift += 7n;
             }
-            out.set(field, { int: Number(value) });
+            out.set(field, { int: Number(value), big: value });
         } else if (wire === 2) {
             let length = 0n;
             let shift = 0n;
@@ -207,7 +209,13 @@ function decryptPacket(raw: Buffer, key: Buffer, iv: Buffer, command: number, se
     return plain.subarray(64);
 }
 
-export async function callPcmgr(command: number, guid: Buffer, request: Buffer, timeoutMs: number): Promise<Buffer> {
+export async function callPcmgr(
+    command: number,
+    guid: Buffer,
+    request: Buffer,
+    timeoutMs: number,
+    options: { legacyHead?: boolean } = {},
+): Promise<Buffer> {
     if (!ALLOWED_COMMANDS.includes(command) || guid.length !== 16 || request.length > 1_000_000) {
         throw new ChannelExchangeError('pcmgr', 'transport', 'invalid call');
     }
@@ -251,11 +259,19 @@ export async function callPcmgr(command: number, guid: Buffer, request: Buffer, 
     iv = Buffer.from(sessionIv);
 
     seq = (seq + 1) >>> 0;
-    const head = Buffer.concat([
-        Buffer.from([0x0a, 0x10]), guid,
-        Buffer.from([0x12, 0x00]),
-        Buffer.from([0x1a, 0x14]), Buffer.from('thisisjustatestaccount'),
-    ]);
+    // 客户端把昵称写成字段 3：默认新版是 22 字节，legacyHead 为旧版 20 字节的错长度头。
+    // 旧实现固定写 20 却仍拼 22 字节字符串，导致 protobuf 字段长度与实际内容不一致。
+    const head = options.legacyHead
+        ? Buffer.concat([
+            Buffer.from([0x0a, 0x10]), guid,
+            Buffer.from([0x12, 0x00]),
+            Buffer.from([0x1a, 0x14]), Buffer.from('thisisjustatestaccount'),
+        ])
+        : Buffer.concat([
+            Buffer.from([0x0a, 0x10]), guid,
+            Buffer.from([0x12, 0x00]),
+            Buffer.from([0x1a, 0x16]), Buffer.from('thisisjustatestaccount'),
+        ]);
     const body = Buffer.concat([
         Buffer.from([0x08]), encodeVarint(seq),
         Buffer.from([0x10]), encodeVarint(command),

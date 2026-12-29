@@ -84,7 +84,7 @@ test('应用宝2原生取码静态契约：独立新模块存在，旧原生协�
     assert.doesNotMatch(legacyNative, /appstore2|createNativeWxLoginGetter|sessionCacheKey/);
 });
 
-test('应用宝2阶段 3并存契约：渠道/服务/路由只做显式分派，默认与不可用状态保持', () => {
+test('应用宝2阶段 3并存契约：渠道/服务/路由只做显式分派，应用宝2唯一应用宝渠道且电脑管家启用', () => {
     const registration = read('core/src/services/wx-login/appstore2/qr-registration.ts');
     assert.match(registration, /wss:\/\/yybadaccessuse\.3g\.qq\.com\/pcyyb\/subscribe/);
     assert.match(registration, /socket!?\.ping\(JSON\.stringify\(\{ guid, type: 2 \}\)\)/);
@@ -111,9 +111,9 @@ test('应用宝2阶段 3并存契约：渠道/服务/路由只做显式分派，
     assert.match(channel, /login: createAppstore2LoginStrategy\(\)/);
 
     const registry = read('core/src/services/wx-login/channels/registry.ts');
-    assert.match(registry, /const DEFAULT_CHANNEL: ChannelId = 'appstore';/);
-    assert.match(registry, /'appstore', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser', 'pcmgr'/);
-    assert.match(registry, /UNAVAILABLE: ChannelId\[\] = \['qbbrowser', 'pcmgr'\]/);
+    assert.match(registry, /const DEFAULT_CHANNEL: ChannelId = 'pcmgr';/);
+    assert.match(registry, /'pcmgr', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser'/);
+    assert.match(registry, /UNAVAILABLE: ChannelId\[\] = \['appstore', 'qbbrowser'\]/);
 
     const store = read('core/src/services/wx-login/credential-store.ts');
     assert.match(store, /SUPPORTED_PROVIDERS = \['appstore', 'appstore2', 'gameassist', 'qbbrowser', 'ldplayer', 'pcmgr'\]/);

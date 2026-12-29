@@ -58,23 +58,23 @@ function createFakeResponse() {
     };
 }
 
-test('渠道开放：应用宝2可选，渠道列表、默认渠道与顺序不变', () => {
+test('渠道开放：应用宝2为唯一应用宝类渠道，电脑管家启用并默认', () => {
     const channels = listChannels();
     assert.deepEqual(channels.map(item => item.id), [
-        'appstore',
+        'pcmgr',
         'appstore2',
         'gameassist',
         'ldplayer',
         'qbbrowser',
-        'pcmgr',
     ]);
-    assert.equal(getChannel().id, 'appstore');
-    assert.equal(getChannel().label, '应用宝');
+    assert.equal(getChannel().id, 'pcmgr');
+    assert.equal(getChannel().label, '腾讯电脑管家');
     assert.equal(channels[0].available, true);
     assert.equal(channels[1].label, '应用宝2');
     assert.equal(channels[1].available, true);
     assert.equal(isChannelAvailable('appstore2'), true);
-    assert.equal(isChannelAvailable('appstore'), true);
+    assert.equal(isChannelAvailable('appstore'), false);
+    assert.equal(isChannelAvailable('pcmgr'), true);
     assert.equal(isChannelAvailable('gameassist'), true);
     assert.equal(isChannelAvailable('ldplayer'), true);
 });
@@ -92,12 +92,11 @@ test('渠道开放API：列表标记应用宝2可选且只含公开字段，未�
     assert.equal(listRes.body.ok, true);
     const apiChannels = listRes.body.data.channels;
     assert.deepEqual(apiChannels.map(item => item.id), [
-        'appstore',
+        'pcmgr',
         'appstore2',
         'gameassist',
         'ldplayer',
         'qbbrowser',
-        'pcmgr',
     ]);
     assert.deepEqual(Object.keys(apiChannels[0]).sort(), [
         'available',
@@ -110,6 +109,8 @@ test('渠道开放API：列表标记应用宝2可选且只含公开字段，未�
     assert.equal(apiChannels[1].available, true);
     assert.equal(apiChannels[1].label, '应用宝2');
     assert.equal(apiChannels[1].can_refresh, true);
+    assert.equal(apiChannels[0].label, '腾讯电脑管家');
+    assert.equal(apiChannels[0].available, true);
     assert.doesNotMatch(
         JSON.stringify(listRes.body),
         /loginBuffer|refreshToken|accessToken|oauthCode|session|registration/i,
@@ -202,7 +203,8 @@ test('回滚数据边界：应用宝2不可用只影响新扫码，既有 provid
     };
     store.set('acct-gate', snapshot);
     assert.equal(isChannelAvailable('appstore2'), true);
-    assert.equal(getChannel().id, 'appstore', '渠道门禁不影响旧应用宝默认性');
+    assert.equal(getChannel().id, 'pcmgr', '渠道门禁下默认渠道为已修复的电脑管家');
+    assert.equal(isChannelAvailable('appstore'), false, '旧应用宝不再允许新建扫码');
     assert.equal(getChannel('appstore2').id, 'appstore2');
 
     const reloaded = createWxCredentialStore({ filePath, now: () => 1_800_000_000_000 });

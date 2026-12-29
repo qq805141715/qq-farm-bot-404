@@ -36,11 +36,12 @@ function jsonResponse(body) {
     return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(body) };
 }
 
-test('渠道注册表按默认优先排序，应用宝恢复可用', () => {
+test('渠道注册表：电脑管家默认，应用宝类只保留应用宝2', () => {
     const ids = listChannels().map(item => item.id);
-    assert.deepEqual(ids, ['appstore', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser', 'pcmgr']);
-    assert.equal(defaultChannel(), 'appstore');
-    assert.equal(getChannel().id, 'appstore');
+    assert.deepEqual(ids, ['pcmgr', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser']);
+    assert.equal(defaultChannel(), 'pcmgr');
+    assert.equal(getChannel().id, 'pcmgr');
+    assert.equal(getChannel().label, '腾讯电脑管家');
     assert.equal(getChannel('appstore').label, '应用宝');
     assert.equal(getChannel('appstore2').label, '应用宝2');
     assert.equal(getChannel('appstore2').hostAppId, 'wxd44977328b36e647');
@@ -49,16 +50,16 @@ test('渠道注册表按默认优先排序，应用宝恢复可用', () => {
     assert.equal(getChannel('appstore').canRefresh, true);
     assert.deepEqual(
         Object.fromEntries(listChannels().map(item => [item.id, item.available])),
-        { appstore: true, appstore2: true, gameassist: true, ldplayer: true, qbbrowser: false, pcmgr: false },
+        { pcmgr: true, appstore2: true, gameassist: true, ldplayer: true, qbbrowser: false },
     );
     assert.equal(isChannelAvailable('gameassist'), true);
     assert.equal(isChannelAvailable('ldplayer'), true);
     assert.equal(isChannelAvailable('qbbrowser'), false);
-    assert.equal(isChannelAvailable('pcmgr'), false);
-    assert.equal(isChannelAvailable('appstore'), true);
+    assert.equal(isChannelAvailable('pcmgr'), true);
+    assert.equal(isChannelAvailable('appstore'), false);
     assert.equal(isChannelAvailable('appstore2'), true, '阶段 6 验收通过后应用宝2可选');
     assert.equal(isChannelAvailable('unknown'), false);
-    assert.equal(getChannel('unknown').id, 'appstore');
+    assert.equal(getChannel('unknown').id, 'pcmgr');
     assert.equal(CHANNELS.pcmgr.hostAppId, 'wx5cd60c5d4817a188');
 });
 

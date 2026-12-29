@@ -15,22 +15,20 @@ const CHANNELS: Record<ChannelId, ScanChannel> = {
     pcmgr: pcmgrChannel,
 };
 
-/** 默认渠道：PC 应用宝（补齐 guid 注册等校验后恢复），支持自动连回。 */
-const DEFAULT_CHANNEL: ChannelId = 'appstore';
+/** 默认渠道：已修复的腾讯电脑管家（长效密钥，支持自动连回）。 */
+const DEFAULT_CHANNEL: ChannelId = 'pcmgr';
 
 /** 下拉展示顺序：默认渠道在前，其余可用渠道次之，停用渠道排在后面便于对照。 */
-const CHANNEL_ORDER: ChannelId[] = ['appstore', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser', 'pcmgr'];
+const CHANNEL_ORDER: ChannelId[] = ['pcmgr', 'appstore2', 'gameassist', 'ldplayer', 'qbbrowser'];
 
 /**
  * 临时停用的渠道。
+ * - appstore：旧应用宝不再作为可选渠道；代码保留用于既有 provider=appstore 凭据的刷新兼容。
  * - qbbrowser：PBProxy `WXAuth` 与后续 GetWxLoginBuffer 链路实测被拒，真实扫码同样失败。
- * - pcmgr：`jprx` 换凭据与原生传输在真实凭据下失败，暂不可用。
- * - appstore2：已完成阶段 1～6 并通过真实环境扫码验收，正式开放选择；默认渠道始终是旧应用宝。
- *   如需回滚，把它放回本集合即可阻断新扫码，既有 provider=appstore2 记录不会被静默归一。
- * 应用宝扫码链路（guid 注册 + UA/Referer/state 校验）已补齐，不再停用。
- * 保留实现与展示，恢复启用时只需从这里移除对应 id。
+ * - appstore2：应用宝类渠道只保留应用宝2。
+ * - pcmgr：已修复 jprx accountId 精度、20138 请求头与多形态取票回退，正式开放并设为默认。
  */
-const UNAVAILABLE: ChannelId[] = ['qbbrowser', 'pcmgr'];
+const UNAVAILABLE: ChannelId[] = ['appstore', 'qbbrowser'];
 
 export interface ChannelSummary {
     id: ChannelId;
@@ -48,7 +46,7 @@ function isChannelId(value: unknown): value is ChannelId {
 export function getChannel(channelId?: unknown): ScanChannel {
     const configured = String(process.env.WX_SCAN_CHANNEL || '').trim().toLowerCase();
     if (isChannelId(channelId)) return CHANNELS[channelId];
-    if (isChannelId(configured)) return CHANNELS[configured];
+    if (isChannelId(configured) && isChannelAvailable(configured)) return CHANNELS[configured];
     return CHANNELS[DEFAULT_CHANNEL];
 }
 
