@@ -422,6 +422,7 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     studyCandidates: ['restaurantpb.RestaurantStudyService', 'GetStudyCandidates', 'RestaurantGetStudyCandidatesRequest', 'RestaurantGetStudyCandidatesReply'],
     dispatchStudy: ['restaurantpb.RestaurantStudyService', 'DispatchStudy', 'RestaurantDispatchStudyRequest', 'RestaurantDispatchStudyReply'],
     recallStudy: ['restaurantpb.RestaurantStudyService', 'RecallStudy', 'RestaurantRecallStudyRequest', 'RestaurantRecallStudyReply'],
+    payStudyTuition: ['restaurantpb.RestaurantStudyService', 'PayStudyTuition', 'RestaurantPayStudyTuitionRequest', 'RestaurantPayStudyTuitionReply'],
     studyDispatches: ['restaurantpb.RestaurantStudyService', 'GetStudyDispatches', 'RestaurantGetStudyDispatchesRequest', 'RestaurantGetStudyDispatchesReply'],
     visitorView: ['restaurantpb.RestaurantService', 'GetRestaurantVisitorView', 'RestaurantGetRestaurantVisitorViewRequest', 'RestaurantGetRestaurantVisitorViewReply'],
     cleanTrash: ['restaurantpb.RestaurantSocialService', 'CleanTrash', 'RestaurantCleanTrashRequest', 'RestaurantCleanTrashReply'],
@@ -561,8 +562,15 @@ async function inScene<T>(run: (scene: any) => Promise<T>, query?: { deadline: n
             const restoreMs = finishedAt ? now - finishedAt : 0;
             const result = !startedAt ? 'queue_timeout' : !enteredAt ? 'enter_failed'
                 : !success ? 'read_failed' : !restored ? 'restore_failed' : 'success';
+            const resultLabel: Record<string, string> = {
+                success: '成功',
+                queue_timeout: '排队超时',
+                enter_failed: '进入失败',
+                read_failed: '读取失败',
+                restore_failed: '恢复失败',
+            };
             const write = result === 'success' ? log : logWarn;
-            write('餐厅', `读取餐厅 ${result}，排队 ${queueMs}ms，进入 ${enterMs}ms，读取 ${readMs}ms，恢复 ${restoreMs}ms`, {
+            write('餐厅', `读取餐厅${resultLabel[result] || result}，排队 ${queueMs}ms，进入 ${enterMs}ms，读取 ${readMs}ms，恢复 ${restoreMs}ms`, {
                 module: 'restaurant', event: 'restaurant_read', result, queueMs, enterMs, readMs, restoreMs,
             });
         }
