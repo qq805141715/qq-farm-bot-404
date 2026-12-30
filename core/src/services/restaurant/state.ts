@@ -1,5 +1,6 @@
 export {};
 
+const { currentRound, stopOnGatewayYield } = require('./round');
 const { rpc, inScene } = require('./transport');
 const model = require('./model');
 const { getRestaurantCareerInfo } = require('../career');
@@ -10,6 +11,7 @@ async function optional(label: string, run: () => Promise<any>): Promise<{ ok: b
     try {
         return { ok: true, data: await run() };
     } catch (cause: any) {
+        if (currentRound() && stopOnGatewayYield(cause)) throw cause;
         logWarn('餐厅', `${label}读取失败：${cause?.message || cause}`, { module: 'restaurant', event: 'restaurant_read_failed', result: 'error' });
         return { ok: false, error: String(cause?.message || cause || '读取失败') };
     }
@@ -139,7 +141,7 @@ async function readSnapshot(view: string = 'overview'): Promise<any> {
                 role: model.num(q.job),
                 roleName: model.roleName(q.job),
                 count: model.num(q.count),
-                max: model.num(q.max) || model.num(q.count),
+                max: model.num(q.max),
                 field3: model.num(q.max),
             })),
             selfJob: selfEmployment,
