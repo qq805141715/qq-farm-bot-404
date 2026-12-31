@@ -161,8 +161,8 @@ bash ./stop.sh
 ### Docker Compose
 
 ```bash
-git clone https://github.com/liyangpengs/qq-farm-bot.git
-cd qq-farm-bot
+git clone https://github.com/qq805141715/qq-farm-bot-404.git
+cd qq-farm-bot-404
 docker compose up -d --build
 
 # 仅重启现有容器，不触发镜像构建
@@ -186,7 +186,22 @@ PORT=3008
 TZ=Asia/Shanghai
 ```
 
-Docker 数据保存在 `qq-farm-data` 和 `qq-farm-logs` 命名卷中。执行 `docker compose down` 不会删除这些卷；不要使用 `docker compose down -v`，除非确认要删除运行数据。
+Compose 默认同时启动三个服务：
+
+- `qq-farm-bot`：农场面板/机器人，监听宿主机 `${PORT}`（默认 3007）
+- `napcat`：QQ 客户端与 NapCat，首次启动自动生成 WebUI/OneBot/授权插件配置，QQ 登录数据保存在命名卷中
+- `qq-miniapp-auth`：QQ 扫码授权服务，仅在 Compose 内部网络暴露给机器人，不单独映射到公网
+
+机器人默认通过环境变量启用 QQ 扫码：`QQ_QR_LOGIN_ENABLED=true`、`QQ_QR_LOGIN_ENDPOINT=http://qq-miniapp-auth:8787`，签名与授权服务自动保持一致。**无需手工部署 NapCat 或 qq-miniapp-auth，也无需先到面板填写接口地址。** 如果想关闭或自定义，可在根目录 `.env` 中设置：
+
+```dotenv
+QQ_QR_LOGIN_ENABLED=false
+# 或自定义签名/共享 token（生产环境建议修改）
+QQ_QR_LOGIN_SIGNATURE=换成你的长随机签名
+NAPCAT_SHARED_TOKEN=换成你的长随机内部token
+```
+
+Docker 数据保存在 `qq-farm-data`、`qq-farm-logs` 以及 `qq-farm-napcat-config`、`qq-farm-napcat-qq`、`qq-farm-napcat-auth` 命名卷中。执行 `docker compose down` 不会删除这些卷；不要使用 `docker compose down -v`，除非确认要删除运行数据和 QQ 登录状态。
 
 Compose 使用根目录作为构建上下文，Dockerfile 位于 `core/Dockerfile`。镜像构建阶段固定使用 Node `20.19.6` 和 pnpm `10.30.2`，通过 BuildKit 缓存 pnpm store，并在相互独立的阶段构建 Web、Core 和生产依赖；仅修改一侧源码时可直接复用另一侧缓存。运行阶段只保留生产依赖、编译产物、协议定义、游戏配置和 TSDK WASM。容器内部固定监听 `3007`，根目录 `.env` 中的 `PORT` 只用于宿主机端口映射。
 
@@ -224,14 +239,14 @@ chmod +x ./qq-farm-bot
 
 1. 打开 Web 面板，使用 `admin` / `admin` 登录。
 2. 进入“设置 → 系统设置”修改管理员密码。
-3. 如需使用 QQ 扫码登录，先部署并启动 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 服务，再在“设置 → 系统设置 → 登录设置”开启 QQ 扫码登录，并填写 NapCat 接口地址和接口签名。
+3. Docker Compose 部署已内置 NapCat、授权服务和 QQ 扫码登录默认配置；首次启动稍等 NapCat 初始化（约 10~30 秒）后，直接进入“设置 → 账号管理 → 添加账号 → QQ扫码”即可。源码直接运行时没有自动拉起 NapCat，推荐使用上面的 Docker Compose 完成一键 QQ 扫码部署。
 4. 在设置页添加游戏账号，可使用有效 Code、微信扫码或 QQ扫码登录。
 5. 为账号配置种植、自动化和好友策略，并按需设置实例级下线提醒。
 6. 启动账号，在概览页确认连接状态、农场数据和实时日志。
 
 Code 具有时效性；登录失败时应先重新获取 Code 或重新扫码。QQ 客户端被挤下线后，官方“重新登录”会签发新的 Code；可启动 QQFarmCodeHelper 的标准获取模式并开启自动同步，再点击官方“重新登录”，Helper 会更新匹配账号的 Code 并重新启动远程账号。协议监听模式只落盘抓包，永远不会自动上传 Code。
 
-QQ 扫码登录依赖外部 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 服务。登录设置中的 NapCat 接口地址需填写该服务的可访问地址，NapCat 接口签名需与其 `API_SIGNING_SECRET` 配置一致；两者会保存在本机数据目录中，由后端调用外部服务时读取。QQ 扫码登录默认关闭，开启前必须同时配置接口地址和签名。
+QQ 扫码登录依赖 NapCat + `qq-miniapp-auth`。本仓库已经内置 `napcat` 与 `qq-miniapp-auth` 源码，并由 Docker Compose 自动配置接口地址、共享 token 和签名；无需额外拉取外部授权仓库。首次启动时 NapCat 会自动生成 QQ 二维码，扫码确认后即可在面板中添加账号；之后如果 NapCat 长期未登录导致二维码接口离线，可执行 `docker compose restart napcat qq-miniapp-auth` 恢复。
 
 ## 配置说明
 
@@ -244,6 +259,11 @@ QQ 扫码登录依赖外部 [qq-miniapp-auth](https://github.com/liyangpengs/qq-
 | `TZ` | `Asia/Shanghai` | Docker Compose | 容器时区 |
 | `NODE_ENV` | `production` | Docker | Compose 当前固定为生产环境 |
 | `LOG_LEVEL` | `info` | 后端 | 服务端日志级别 |
+| `QQ_QR_LOGIN_ENABLED` | `true` | Docker Compose | 是否默认启用 QQ 扫码登录 |
+| `QQ_QR_LOGIN_ENDPOINT` | `http://qq-miniapp-auth:8787` | Docker Compose | QQ 扫码授权服务地址 |
+| `QQ_QR_LOGIN_SIGNATURE` | 内置本地默认值 | Docker Compose | 机器人调用授权服务的共享签名，生产环境请修改 |
+| `NAPCAT_SHARED_TOKEN` | 内置本地默认值 | Docker Compose | NapCat WebUI/OneBot/授权插件共享内部 token |
+| `NAPCAT_IMAGE` | `ghcr.io/xueyuanpang-google/napcat:v4.18.42` | Docker Compose | NapCat 基础镜像，可替换为镜像源 |
 
 管理员账号不通过环境变量初始化。首次运行会自动创建 `admin` / `admin`，之后的管理员凭据保存在数据目录的 `admin.json` 中。项目不提供注册或新增管理员功能。
 

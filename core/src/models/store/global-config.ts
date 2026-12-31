@@ -131,6 +131,27 @@ function normalizeLoginSettings(input: unknown): LoginSettings {
     };
 }
 
+function envFlag(value: unknown): boolean {
+    return /^(1|true|yes|on)$/i.test(String(value || '').trim());
+}
+
+/**
+ * Docker Compose 一键接入 NapCat / qq-miniapp-auth 时，通过环境变量提供 QQ 扫码默认配置。
+ * 显式保存过登录设置的管理员仍可在面板中修改；该默认值在每次进程启动时按环境变量重新应用。
+ */
+function applyLoginEnvDefaults(): void {
+    const enabled = envFlag(process.env.QQ_QR_LOGIN_ENABLED ?? process.env.NAPCAT_LOGIN_ENABLED);
+    const endpoint = String(process.env.QQ_QR_LOGIN_ENDPOINT || process.env.NAPCAT_ENDPOINT || '').trim();
+    const signature = String(process.env.QQ_QR_LOGIN_SIGNATURE || process.env.NAPCAT_SIGNATURE || '').trim();
+    if (!enabled || !endpoint || !signature) return;
+    globalConfig.loginSettings = normalizeLoginSettings({
+        ...normalizeLoginSettings(globalConfig.loginSettings),
+        qqQrLogin: true,
+        napCatEndpoint: endpoint,
+        napCatSignature: signature,
+    });
+}
+
 function getLoginSettings(): LoginSettings {
     return normalizeLoginSettings(globalConfig.loginSettings);
 }
@@ -236,6 +257,7 @@ loadGlobalConfig();
 // Apply offlineReminder normalization after load
 globalConfig.offlineReminder = normalizeOfflineReminder(globalConfig.offlineReminder);
 globalConfig.loginSettings = normalizeLoginSettings(globalConfig.loginSettings);
+applyLoginEnvDefaults();
 if (sharedState.systemConfigMigrated && !process.env.FARM_ACCOUNT_ID) {
     saveGlobalConfig();
     sharedState.systemConfigMigrated = false;

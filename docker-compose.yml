@@ -10,19 +10,101 @@ services:
     image: qq-farm-bot:latest
     container_name: qq-farm-bot
     restart: unless-stopped
+    depends_on:
+      qq-miniapp-auth:
+        condition: service_healthy
     ports:
       - "${PORT:-3007}:3007"
     volumes:
       - qq-farm-data:/app/core/data
       - qq-farm-logs:/app/core/data/logs
     environment:
-      - TZ=${TZ:-Asia/Shanghai}
-      - NODE_ENV=production
-      - ADMIN_PORT=3007
+      TZ: ${TZ:-Asia/Shanghai}
+      NODE_ENV: production
+      ADMIN_PORT: "3007"
+      # Docker Compose 内置 QQ 扫码：机器人启动时直接把登录设置指向同栈的授权服务。
+      QQ_QR_LOGIN_ENABLED: ${QQ_QR_LOGIN_ENABLED:-true}
+      QQ_QR_LOGIN_ENDPOINT: ${QQ_QR_LOGIN_ENDPOINT:-http://qq-miniapp-auth:8787}
+      QQ_QR_LOGIN_SIGNATURE: ${QQ_QR_LOGIN_SIGNATURE:-qq-farm-qq-login-signing-secret-local}
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3007/api/game-version"]
       interval: 30s
       timeout: 10s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  napcat:
+    build:
+      context: .
+      dockerfile: napcat/Dockerfile
+      args:
+        NAPCAT_IMAGE: ${NAPCAT_IMAGE:-ghcr.io/xueyuanpang-google/napcat:v4.18.42}
+    image: qq-farm-napcat:latest
+    container_name: qq-farm-napcat
+    hostname: ${NAPCAT_DEVICE_NAME:-QQ-Farm-NapCat}
+    restart: unless-stopped
+    # Electron/Chromium 需要较大的 /dev/shm，否则二维码界面可能白屏或转圈。
+    shm_size: "1gb"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # 同一份共享 token 会自动写入 WebUI、OneBot HTTP 和 qq-miniapp-auth。
+      NAPCAT_SHARED_TOKEN: ${NAPCAT_SHARED_TOKEN:-qq-farm-qq-login-napcat-token-local}
+      # 无 GPU 的服务器上强制软件渲染，避免 QQ 登录界面无法生成二维码。
+      ELECTRON_DISABLE_GPU: "1"
+      ELECTRON_ENABLE_LOGGING: "0"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu --disable-dev-shm-usage --in-process-gpu"
+      ELECTRON_EXTRA_LAUNCH_ARGS: "--no-sandbox --disable-gpu --disable-dev-shm-usage"
+    # 仅绑定本机，供调试 NapCat WebUI；机器人/授权服务走 Compose 内部网络。
+    ports:
+      - "127.0.0.1:${NAPCAT_WEBUI_PORT:-6099}:6099"
+    volumes:
+      - qq-farm-napcat-config:/app/napcat/config
+      - qq-farm-napcat-qq:/app/.config/QQ
+      - qq-farm-napcat-auth:/app/napcat-auth
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  qq-miniapp-auth:
+    build:
+      context: ./qq-miniapp-auth
+      dockerfile: Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+    image: qq-farm-qq-miniapp-auth:latest
+    container_name: qq-farm-qq-miniapp-auth
+    restart: unless-stopped
+    depends_on:
+      napcat:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8787
+      BRIDGE_HOST: 127.0.0.1
+      BRIDGE_PORT: 9010
+      NAPCAT_API_URL: http://napcat:3000
+      NAPCAT_TOKEN: ${NAPCAT_SHARED_TOKEN:-qq-farm-qq-login-napcat-token-local}
+      NAPCAT_OPEN_AUTH_PLUGIN_URL: http://napcat:6099/plugin/qq-miniapp-openauth/api
+      NAPCAT_OPEN_AUTH_PLUGIN_TOKEN: ${NAPCAT_SHARED_TOKEN:-qq-farm-qq-login-napcat-token-local}
+      NAPCAT_WEBUI_API_URL: http://napcat:6099/api
+      NAPCAT_WEBUI_TOKEN: ${NAPCAT_SHARED_TOKEN:-qq-farm-qq-login-napcat-token-local}
+      BRIDGE_URL: http://127.0.0.1:9010
+      BRIDGE_TOKEN: ${QQ_LOGIN_BRIDGE_TOKEN:-qq-farm-qq-login-bridge-token-local}
+      API_SIGNING_SECRET: ${QQ_QR_LOGIN_SIGNATURE:-qq-farm-qq-login-signing-secret-local}
+      CORS_ORIGIN: same-origin
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
       retries: 3
       start_period: 10s
     logging:
@@ -36,3 +118,9 @@ volumes:
     name: qq-farm-data
   qq-farm-logs:
     name: qq-farm-logs
+  qq-farm-napcat-config:
+    name: qq-farm-napcat-config
+  qq-farm-napcat-qq:
+    name: qq-farm-napcat-qq
+  qq-farm-napcat-auth:
+    name: qq-farm-napcat-auth
