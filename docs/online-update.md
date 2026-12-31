@@ -34,7 +34,7 @@ UPDATE_DATA_DIR=/opt/qq-farm-bot/core/data
 UPDATE_MODE=native
 UPDATE_SERVICE=qq-farm-bot
 UPDATE_HEALTH_URL=http://127.0.0.1:3007/api/ping
-# 每小时定时检查时是否自动更新；0=只提示，1=自动更新
+# 定时检查时是否自动更新；0=只提示，1=定时自动更新。手动“检查更新”不会自动应用。
 AUTO_APPLY=0
 ```
 
@@ -77,7 +77,7 @@ sudo systemctl start qq-farm-online-update.service
 | `UPDATE_DATA_DIR` | 原生 `core/data` / Docker 命名卷挂载点 | 面板数据目录（共享状态/请求文件） |
 | `UPDATE_MODE` | `native` | `native` 用 pnpm+systemd 构建重启，`docker` 用 Docker Compose 重建 |
 | `UPDATE_HEALTH_URL` | `http://127.0.0.1:3007/api/ping` | 更新后健康检查地址 |
-| `AUTO_APPLY` | `0` | 定时检查发现更新时是否自动更新 |
+| `AUTO_APPLY` | `0` | 仅定时/无人值守检查发现更新时自动应用；手动“检查更新”仍需点击“一键更新” |
 | `GITHUB_TOKEN` | 空 | 可选；GitHub API 限流时使用 |
 
 ## 失败与回滚

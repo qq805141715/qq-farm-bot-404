@@ -40,6 +40,7 @@ test('在线更新宿主机脚本与 systemd 请求触发配置随仓库提供',
   assert.match(script, /def check_remote/)
   assert.match(script, /def apply_update/)
   assert.match(script, /AUTO_APPLY/)
+  assert.match(script, /unattended = AUTO_APPLY and not check_requested and not apply_requested/)
   assert.match(readRepo('tools/online-update/systemd/qq-farm-online-update.service'), /qq-farm-online-update\.py --once/)
   assert.match(readRepo('tools/online-update/systemd/qq-farm-online-update.path'), /update-request\.json/)
   assert.match(readRepo('docs/online-update.md'), /后台 → 在线更新/)

@@ -458,7 +458,10 @@ def main():
         check_requested, apply_requested, processing = consume_request_files()
         try:
             details = check_remote()
-            if details.get("hasUpdate") and (AUTO_APPLY or apply_requested or "--apply" in args):
+            # AUTO_APPLY 只对没有人工请求的定时/无人值守检查生效；
+            # 手动“检查更新”必须只检查，不能绕过面板的更新确认直接升级。
+            unattended = AUTO_APPLY and not check_requested and not apply_requested
+            if details.get("hasUpdate") and (unattended or apply_requested or "--apply" in args):
                 return apply_update(details)
             if apply_requested and not details.get("hasUpdate"):
                 write_status(state="idle", step="done", hasUpdate=False, message="已是最新版本")
