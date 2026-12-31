@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ThemeMode, ThemePresetKey } from '@/styles/theme-presets'
-import { useIntervalFn, useNow } from '@vueuse/core'
+import { onClickOutside, useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -73,6 +73,16 @@ async function refreshStatusFallback() {
   }
 }
 
+const showThemePanel = ref(false)
+const themePanelRef = ref<HTMLElement | null>(null)
+const themeToggleRef = ref<HTMLElement | null>(null)
+
+function handleThemeKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && showThemePanel.value) {
+    showThemePanel.value = false
+  }
+}
+
 onMounted(() => {
   accountStore.fetchAccounts()
   checkConnection()
@@ -81,9 +91,11 @@ onMounted(() => {
     if (userStore.isAdmin)
       updateStore.fetchStatus()
   })
+  window.addEventListener('keydown', handleThemeKeydown)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleThemeKeydown)
   statusStore.disconnectRealtime()
 })
 
@@ -213,9 +225,17 @@ watch(
   },
 )
 
-const showThemePanel = ref(false)
 const showRenewalModal = ref(false)
 const logoutLoading = ref(false)
+
+onClickOutside(
+  themePanelRef,
+  () => {
+    if (showThemePanel.value)
+      showThemePanel.value = false
+  },
+  { ignore: [themeToggleRef] },
+)
 
 function selectThemeMode(mode: ThemeMode) {
   appStore.setThemeMode(mode)
@@ -348,6 +368,7 @@ async function handleLogout() {
             <span class="i-carbon-renew" />
           </button>
           <button
+            ref="themeToggleRef"
             class="sidebar-icon-button"
             :class="{ 'is-active': showThemePanel }"
             title="主题设置"
@@ -370,7 +391,7 @@ async function handleLogout() {
       </div>
 
       <!-- 主题选择弹出面板 -->
-      <div v-show="showThemePanel" class="theme-popover glass-panel">
+      <div v-show="showThemePanel" ref="themePanelRef" class="theme-popover glass-panel">
         <div class="theme-popover-title">
           外观
         </div>
