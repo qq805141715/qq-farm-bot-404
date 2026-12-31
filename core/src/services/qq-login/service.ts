@@ -44,6 +44,7 @@ function apiUrl(endpoint: string, path: string): string {
 
 function napCatErrorMessage(data: any): string {
     const errorCode = String(data?.code || '').trim().toUpperCase();
+    const detail = String(data?.error || data?.task?.error || data?.message || '').trim();
     switch (errorCode) {
         case 'SIGNATURE_REQUIRED':
             return 'NapCat 接口签名缺失，请检查配置';
@@ -57,8 +58,12 @@ function napCatErrorMessage(data: any): string {
             return '上一位 QQ 登录尚未注销，请稍后重试';
         case 'TASK_EXPIRED':
             return 'QQ 登录任务已过期，请重新获取二维码';
+        case 'MINIAPP_FAILED':
+            return detail ? `NapCat 小程序授权失败：${detail}` : 'NapCat 小程序授权失败，请重试';
+        case 'LOGOUT_FAILED':
+            return detail ? `QQ 会话清理失败：${detail}` : 'QQ 会话清理失败，请重试';
         default:
-            return `NapCat 接口返回失败${errorCode ? `（${errorCode}）` : ''}`;
+            return `NapCat 接口返回失败${errorCode ? `（${errorCode}）` : ''}${detail ? `：${detail}` : ''}`;
     }
 }
 

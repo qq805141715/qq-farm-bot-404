@@ -58,3 +58,21 @@ test('qq-miniapp-auth 已内嵌源码并保留 token 失效自动重试', () => 
     assert.match(read('.env.compose.example'), /NAPCAT_SHARED_TOKEN=/);
     assert.match(read('core/src/models/store/global-config.ts'), /applyLoginEnvDefaults\(\)/);
 });
+
+test('扫码确认后等待 NapCat OneBot 就绪，并保留授权失败的真实原因', () => {
+    const bridge = read('qq-miniapp-auth/bridge.js');
+    assert.match(bridge, /napcatReadyTimeoutMs/);
+    assert.match(bridge, /async function waitForNapcatProfile/);
+    assert.match(bridge, /async function invokeOpenAuthWhenReady/);
+    assert.ok(
+        bridge.indexOf('await waitForNapcatProfile()') < bridge.indexOf('await invokeOpenAuthWhenReady('),
+        '必须先等待登录资料可读，再请求小程序授权 Code',
+    );
+    assert.match(bridge, /OneBot context not available/);
+
+    const service = read('core/src/services/qq-login/service.ts');
+    assert.match(service, /case 'MINIAPP_FAILED'/);
+    assert.match(service, /NapCat 小程序授权失败/);
+    assert.match(service, /case 'LOGOUT_FAILED'/);
+    assert.match(service, /const detail = String\(data\?\.error/);
+});

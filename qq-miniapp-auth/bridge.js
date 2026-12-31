@@ -15,6 +15,7 @@ const config = {
   napcatPluginUrl: trimSlash(process.env.NAPCAT_OPEN_AUTH_PLUGIN_URL || "http://127.0.0.1:6099/plugin/qq-miniapp-openauth/api"),
   napcatPluginToken: process.env.NAPCAT_OPEN_AUTH_PLUGIN_TOKEN || "",
   napcatTimeoutMs: numberEnv("NAPCAT_OPEN_AUTH_TIMEOUT_MS", 45_000),
+  napcatReadyTimeoutMs: numberEnv("NAPCAT_READY_TIMEOUT_MS", 30_000),
   ttlMs: numberEnv("BRIDGE_TASK_TTL_MS", 2 * 60 * 1000)
 };
 
@@ -32,6 +33,10 @@ function validAppId(appId) {
 }
 
 function makeId() { return crypto.randomBytes(18).toString("hex"); }
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function scheduleSessionExpiry(session) {
   const delay = Math.max(1, session.expiresAt - Date.now() + 5);
@@ -116,6 +121,38 @@ function extractLoginProfile(payload) {
   };
 }
 
+function oneBotContextUnavailable(error) {
+  const text = `${error?.message || ""} ${error?.payload?.message || ""} ${error?.payload?.wording || ""}`;
+  return /OneBot context not available/i.test(text);
+}
+
+/**
+ * 扫码确认后 NapCat 的 WebUI 会先报告 isLogin=true，OneBot HTTP 服务随后才就绪。
+ * 这里短暂等待 get_login_info，避免立刻取 Code 时被 Connection reset 误判为授权失败。
+ */
+async function waitForNapcatProfile(timeoutMs = config.napcatReadyTimeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (true) {
+    const remaining = Math.max(500, deadline - Date.now());
+    try {
+      const payload = await napcatCall("get_login_info", {}, { timeoutMs: Math.min(15_000, remaining) });
+      const profile = extractLoginProfile(payload);
+      if (profile.uin) return profile;
+      const error = new Error("NapCat 当前未登录 QQ，请先完成上方 QQ 扫码登录");
+      error.status = 409;
+      lastError = error;
+    } catch (error) {
+      lastError = error;
+      // 鉴权错误重试也不会恢复，直接返回；其余连接错误/未就绪状态继续等待。
+      if (/HTTP 401|Unauthorized/i.test(`${error?.message || ""} ${error?.payload?.message || ""}`)) throw error;
+    }
+    if (Date.now() >= deadline) break;
+    await sleep(Math.min(1000, Math.max(100, deadline - Date.now())));
+  }
+  throw lastError || new Error("NapCat 登录状态尚未就绪");
+}
+
 function extractOpenAuthCode(payload) {
   const outer = payload?.data?.result ?? payload?.result ?? payload?.data ?? payload ?? {};
   const inner = outer && typeof outer === "object" && "result" in outer ? outer.result : outer;
@@ -176,6 +213,18 @@ async function napcatPluginCall(appId) {
     return { ...result, operation: "plugin", action: "napcat-plugin:qq-miniapp-openauth" };
   }
   throw formatActionFailure("NapCat OpenAuth plugin", "/miniapp", payload);
+}
+
+async function invokeOpenAuthWhenReady(appId, timeoutMs = config.napcatReadyTimeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    try {
+      return await invokeOpenAuth(appId);
+    } catch (error) {
+      if (!oneBotContextUnavailable(error) || Date.now() >= deadline) throw error;
+      await sleep(Math.min(1000, Math.max(100, deadline - Date.now())));
+    }
+  }
 }
 
 async function napcatPluginLogout() {
@@ -259,14 +308,8 @@ async function authorizeMiniappSession(session) {
     return session;
   }
   try {
-    const profilePayload = await napcatCall("get_login_info", {}, { timeoutMs: 15_000 });
-    const profile = extractLoginProfile(profilePayload);
-    if (!profile.uin) {
-      const error = new Error("NapCat 当前未登录 QQ，请先完成上方 QQ 扫码登录");
-      error.status = 409;
-      throw error;
-    }
-    const authorization = await invokeOpenAuth(session.appId);
+    const profile = await waitForNapcatProfile();
+    const authorization = await invokeOpenAuthWhenReady(session.appId);
     if (session.status !== "pending") return session;
     if (Date.now() >= session.expiresAt) {
       session.status = "expired";
@@ -282,6 +325,7 @@ async function authorizeMiniappSession(session) {
     if (session.expirationTimer) clearTimeout(session.expirationTimer);
     return session;
   } catch (error) {
+    console.error(`[miniapp] authorization failed for ${session.appId}: ${error?.message || error}`);
     if (Date.now() >= session.expiresAt) {
       session.status = "expired";
       session.error = "授权任务已过期";
@@ -414,4 +458,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
   process.on("SIGTERM", () => server.close(() => process.exit(0)));
 }
 
-export { config, validAppId, createMiniappSession, authorizeMiniappSession, publicSession, extractOpenAuthCode };
+export { config, validAppId, createMiniappSession, authorizeMiniappSession, publicSession, extractOpenAuthCode, waitForNapcatProfile };
