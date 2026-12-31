@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly QQ Farm online update check
+
+[Timer]
+OnBootSec=2min
+OnCalendar=hourly
+Persistent=true
+Unit=qq-farm-online-update.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=QQ Farm online update check and apply service
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/qq-farm-online-update.env
+ExecStart=/usr/bin/python3 /usr/local/bin/qq-farm-online-update.py --once
+TimeoutStartSec=900
+Nice=10

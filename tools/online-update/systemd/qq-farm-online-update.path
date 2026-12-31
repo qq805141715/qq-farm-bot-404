@@ -1,0 +1,11 @@
+[Unit]
+Description=React immediately to panel online update requests
+
+# 原生部署默认数据目录；Docker 命名卷部署请把两行改成宿主机上的 qq-farm-data 挂载路径。
+[Path]
+PathExists=/opt/qq-farm-bot/core/data/update-check-request
+PathExists=/opt/qq-farm-bot/core/data/update-request.json
+Unit=qq-farm-online-update.service
+
+[Install]
+WantedBy=paths.target

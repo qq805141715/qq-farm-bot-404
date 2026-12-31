@@ -6,6 +6,7 @@ import AdminCardConfirmModals from '@/components/admin/AdminCardConfirmModals.vu
 import AdminCardPanel from '@/components/admin/AdminCardPanel.vue'
 import AdminLoginLogConfirmModal from '@/components/admin/AdminLoginLogConfirmModal.vue'
 import AdminLoginLogPanel from '@/components/admin/AdminLoginLogPanel.vue'
+import AdminOnlineUpdatePanel from '@/components/admin/AdminOnlineUpdatePanel.vue'
 import AdminPanelHeader from '@/components/admin/AdminPanelHeader.vue'
 import AdminPanelTabs from '@/components/admin/AdminPanelTabs.vue'
 import AdminUserConfirmModals from '@/components/admin/AdminUserConfirmModals.vue'
@@ -18,7 +19,7 @@ import { useToastStore } from '@/stores/toast'
 const toast = useToastStore()
 
 const savedAdminTab = localStorage.getItem('admin-active-tab')
-const activeTab = ref<AdminTabKey>(['card', 'user', 'log'].includes(savedAdminTab || '')
+const activeTab = ref<AdminTabKey>(['card', 'user', 'log', 'update'].includes(savedAdminTab || '')
   ? savedAdminTab as AdminTabKey
   : 'card')
 
@@ -30,6 +31,7 @@ const tabs = [
   { key: 'card', label: '卡密', icon: 'i-carbon-ticket' },
   { key: 'user', label: '用户', icon: 'i-carbon-user-admin' },
   { key: 'log', label: '日志', icon: 'i-carbon-document' },
+  { key: 'update', label: '在线更新', icon: 'i-carbon-cloud-download' },
 ] as const
 
 const modalVisible = ref(false)
@@ -267,6 +269,7 @@ onMounted(() => {
         @clear="openClearLogsConfirm"
       />
 
+      <AdminOnlineUpdatePanel v-else-if="activeTab === 'update'" />
 
     </AdminPanelTabs>
 
